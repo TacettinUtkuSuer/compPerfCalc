@@ -158,6 +158,14 @@ gerektirmez.
 Düzen sunucuda (`config.json`) saklanır. Bu yüzden ağdaki tüm bilgisayarlarda aynı görünür,
 güncellemeden sonra da korunur. Grafikler her zaman ekrana sığar.
 
+### Harita davranışı
+
+Kompresör haritaları yalnızca **geçerli** çalışma noktalarını çizer. Hesap geçersizken
+(bağlantı yok, basınç tablo dışında, kompresör duruyor vb.) nokta çizilmez, eksenler
+bozulmaz, debi ekseni 0'ın altına inmez ve haritanın altında nedeni yazılır
+(ör. "Geçersiz: Emiş basıncı 0 barA, tablo aralığı 0,05–29,7 barA"). İz, geçersizlik
+3 saniyeden uzun sürerse silinir; kısa kesintilerde kalır.
+
 ### Akışkan tablosu (R1233zd(E))
 
 Buhar tablosu **0,05–29,7 barA** aralığını kapsar. Orijinal kodda aralık 0,35–12 barA idi.

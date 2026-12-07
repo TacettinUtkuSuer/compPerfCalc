@@ -161,7 +161,8 @@
       this.c.addEventListener("mouseleave", () => { this.hover = null; this.tip.style.display = "none"; this.draw(); });
       new ResizeObserver(() => this.draw()).observe(el);
     }
-    set(point, trail, valid, info) { this.point = point; this.trail = trail; this.valid = valid; this.info = info; this.draw(); }
+    // point/trail yalnızca GEÇERLİ noktalardır (geçersiz sonuç haritayı etkilemez); msg: geçersizlik açıklaması
+    set(point, trail, valid, info, msg) { this.point = point; this.trail = trail; this.valid = valid; this.info = info; this.msg = msg || ""; this.draw(); }
     draw() {
       if (!this.el.offsetParent) return;
       const C = colors(), col = C[this.color];
@@ -170,8 +171,11 @@
       ctx.clearRect(0, 0, w, h);
       let { xmin, xmax, ymin, ymax } = this.base;
       const pts = this.trail.concat(this.point ? [this.point] : []);
-      for (const [x, y] of pts) { xmin = Math.min(xmin, x); xmax = Math.max(xmax, x); ymin = Math.min(ymin, y); ymax = Math.max(ymax, y); }
-      const xt = niceTicks(xmin - (xmax - xmin) * .03, xmax + (xmax - xmin) * .03, 6);
+      for (const [x, y] of pts) {
+        if (!(x > 0 && y >= 1 && isFinite(x) && isFinite(y))) continue;  // 0 / geçersiz değerler ekseni genişletmez
+        xmin = Math.min(xmin, x); xmax = Math.max(xmax, x); ymin = Math.min(ymin, y); ymax = Math.max(ymax, y);
+      }
+      const xt = niceTicks(Math.max(0, xmin - (xmax - xmin) * .03), xmax + (xmax - xmin) * .03, 6);
       const yt = niceTicks(Math.max(1, ymin - (ymax - ymin) * .05), ymax + (ymax - ymin) * .05, 5);
       const pad = { l: 46, r: 46, t: 10, b: 38 };
       const pw = w - pad.l - pad.r, ph = h - pad.t - pad.b;
@@ -227,6 +231,15 @@
         }
       }
       ctx.restore();
+      // geçersizlik bildirimi: nokta çizilmez, harita tam ve temiz kalır
+      if (!this.valid && this.msg) {
+        ctx.save(); ctx.font = `600 12.5px ${C.font}`; ctx.textAlign = "center"; ctx.textBaseline = "middle";
+        let t = this.msg; while (t.length > 8 && ctx.measureText(t).width + 26 > pw - 20) t = t.slice(0, -2).trimEnd() + "…";
+        const tw = ctx.measureText(t).width + 26, bx = pad.l + pw - tw - 10, by = pad.t + ph - 38;
+        ctx.globalAlpha = .92; ctx.fillStyle = C.surface; ctx.strokeStyle = C.critical; ctx.lineWidth = 1.25;
+        ctx.beginPath(); ctx.roundRect(bx, by, tw, 28, 8); ctx.fill(); ctx.stroke(); ctx.globalAlpha = 1;
+        ctx.fillStyle = C.critical; ctx.fillText(t, bx + tw / 2, by + 14.5); ctx.restore();
+      }
       // ipucu
       if (this.hover) {
         const [hx, hy] = this.hover;

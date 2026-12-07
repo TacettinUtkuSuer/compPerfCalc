@@ -203,13 +203,19 @@
       const r = S.st && S.st.result, valid = S.st && ["valid", "warning", "trend"].includes(S.st.quality);
       maps.forEach((m, k) => {
         const i = k + 1, mx = I["Mdot_Corr_" + i], pr = I["PR_TT_" + i];
-        const trail = recent.filter((x) => x[mx] != null).map((x) => [x[mx], x[pr]]);
-        const pt = r && r["Mdot_Corr_" + i] != null ? [r["Mdot_Corr_" + i], r["PR_TT_" + i]] : null;
+        const ok = !!(valid && r && r.Current);
+        // geçersiz sonuç (0 değerleri) ne nokta ne iz olarak haritaya girer
+        if (ok) S.okAt = now; else if (!S.okAt) S.okAt = 0;
+        const stale = !ok && now - S.okAt > 3000;  // kısa kesintilerde iz kalır, uzun geçersizlikte silinir
+        const trail = stale ? [] : recent.filter((x) => x[mx] != null && x[mx] > 0 && x[pr] >= 1).map((x) => [x[mx], x[pr]]);
+        const pt = ok ? [r["Mdot_Corr_" + i], r["PR_TT_" + i]] : null;
+        const why = ok ? "" : S.st && S.st.quality === "offline" ? (S.st.conn.error || "Bağlantı yok / PLC çalışmıyor") :
+          r && r.Reason ? "Geçersiz: " + reasonText(r.Reason) : "Geçersiz: ilk çözüm yok";
         const z = S.st && S.st.surge && S.st.surge[i];
         const info = r ? `<div class="r">Harita debisi<b>${fmt(r["Mdot_Corr_" + i], 4)} kg/s</b></div><div class="r">PR (TT)<b>${fmt(r["PR_TT_" + i], 4)}</b></div>` +
           `<div class="r">Düz. devir<b>${fmt(r["RPM_Corr_" + i], 0)} rpm</b></div><div class="r">Verim<b>${fmt(r["Eta_" + i] * 100, 1)} %</b></div>` +
           (z && z.margin_pct != null ? `<div class="r">Pompaja PR payı<b>${fmt(z.margin_pct, 1)} %</b></div>` : "") : "";
-        m.set(pt, trail, !!(valid && r && r.Current), info);
+        m.set(pt, trail, ok, info, why);
       });
     } else if (view === "view-charts") {
       const t0 = now - S.win * 1000, rows = sliceFrom(t0);
