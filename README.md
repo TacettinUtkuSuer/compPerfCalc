@@ -91,7 +91,7 @@ Ayarlar ve günlükler `C:\ProgramData\VCS Monitor\` klasöründedir (`config.js
 
 | Sayfa | İçerik |
 |---|---|
-| **Panel** | ASV anahtarı, hesap durumu, PLC yazma anahtarı, iki kademenin ana değerleri, pompaj bölgesi ve pompaja PR payı, canlı kompresör haritaları (son 60 sn izi, güvenli/kontrol/pompaj hatları), PLC girdileri. Ekrana sığar, kaydırma gerekmez. |
+| **Panel** | ASV anahtarı, hesap durumu, PLC yazma anahtarı, iki kademenin ana değerleri, pompaj bölgesi ve pompaja PR payı, canlı kompresör haritaları (son 60 sn izi, güvenli/kontrol/pompaj hatları), PLC girdileri. Pencereye ölçeklenir, kaydırma gerekmez. |
 | **Grafikler** | 1/5/10 dk zaman serileri (debi, PR, verim, devir, basınçlar, sıcaklıklar) |
 | **Performans** | ADS okuma/yazma, çözüm (takip/tam arama), çevrim süreleri (ortalama/p50/p99/en kötü), önerilen aralık |
 | **Ayarlar** | bağlantı kaynağı, değişken eşleme, çevrim ayarları, sürüm bilgisi |
@@ -127,6 +127,29 @@ noktasının bölgesini gösterir:
 **Pompaja PR payı** = (aynı debide pompaj hattı PR'ı − çalışma PR'ı) / çalışma PR'ı × 100.
 Hat dosyası değişirse aynı biçimde yeni dosya konup exe yeniden derlenir.
 
+### Ekran düzeni ve yazı boyutu
+
+Arayüz bir HMI ekranı gibi sabit bir yüzeyde yerleşir ve pencereye orantılı
+ölçeklenir. Kartlar sabit boyutludur: değerler, durum kodları veya hata mesajları
+değişince hiçbir kart kımıldamaz. Panel ve Grafikler hiçbir ekranda kaydırma
+gerektirmez.
+
+- Tarayıcı yakınlaştırmasına (Ctrl +/−) gerek yoktur. Yapılsa bile düzen aynı kalır.
+  Böylece aynı adresteki diğer uygulamaların yakınlaştırması etkilenmez.
+- Sağ üstteki **A− / A+** düğmeleri yazı ve ekran boyutunu ayarlar (%80–145).
+  Seçim o bilgisayarın tarayıcısında saklanır. Yüzdeye çift tıklamak %100'e döndürür.
+  İçerik sığmayacaksa büyütme kendiliğinden sınırlanır.
+- Dar veya dikey ekranlarda (telefon, dikey tablet) normal kaydırmalı düzen kullanılır.
+
+### Akışkan tablosu (R1233zd(E))
+
+Buhar tablosu **0,05–29,7 barA** aralığını kapsar. Orijinal kodda aralık 0,35–12 barA idi.
+Genişletilmiş tablo `tools/make_gas_table.py` ile CoolProp'tan üretilip koda
+gömülmüştür. Çalışma anında CoolProp gerekmez ve hız değişmez. Orijinal 0,35–12 barA satırları
+değiştirilmemiştir; bu aralıkta sonuçlar `anaKod/VCS.py` ile birebir aynıdır.
+Aralık dışı bir basınç gelirse hesap durumu hangi basıncın kaç bar olduğunu yazar,
+ör. "Emiş basıncı 0 barA, tablo aralığı 0,05–29,7 barA".
+
 ## Geliştirme
 
 ```bash
@@ -150,7 +173,8 @@ protokolünü pyads test sunucusuyla dener (Linux).
 |---|---|
 | `anaKod/` | **Referans orijinal kod, değiştirilmez.** |
 | `ornekADSkod/` | Referans ADS örneği, değiştirilmez. |
-| `vcsmon/vcs_core.py` | `anaKod/VCS.py` kopyası. Tek fark isteğe bağlı `track` parametresidir. |
+| `vcsmon/vcs_core.py` | `anaKod/VCS.py` kopyası. Farklar: isteğe bağlı `track` parametresi, genişletilmiş akışkan tablosu ve aralık dışı basınç mesajı. |
+| `tools/make_gas_table.py` | Akışkan tablosunu CoolProp ile üretip `vcs_core.py`'ye gömer (yalnızca geliştirme). |
 | `vcsmon/estimator.py` | Takip modlu hızlı tahminci. |
 | `vcsmon/plc.py` | ADS (pyads), simülasyon ve simülasyon → PLC kaynakları. |
 | `vcsmon/mapdata.py`, `vcsmon/data/` | Harita devir eğrileri, kontrol hatları ve pompaj bölgesi hesabı. |

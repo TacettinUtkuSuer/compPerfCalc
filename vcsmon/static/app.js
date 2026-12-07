@@ -63,6 +63,7 @@
     $$(".tab").forEach((b) => b.classList.toggle("active", b.dataset.view === v));
     $$(".view").forEach((s) => s.classList.toggle("active", s.id === "view-" + v));
     history.replaceState(null, "", "#" + v);
+    if (window.VCSFit) window.VCSFit.apply();
     requestAnimationFrame(redrawAll);
   }
   $$(".tab").forEach((b) => (b.onclick = () => showView(b.dataset.view)));
@@ -74,8 +75,8 @@
   });
   function renderAsv(v) {
     const sw = $("#asv"); sw.classList.toggle("on", !!v); sw.setAttribute("aria-checked", v ? "true" : "false");
-    $("#asv-title").textContent = v ? "ASV = 1 · Açık / teyitsiz" : "ASV = 0 · Kapalı";
-    $("#asv-desc").textContent = v ? "Sonuçlar yalnızca eğilim takibi içindir" : "Kapalı teyitli; tam hesap";
+    $("#asv-title").textContent = v ? "Açık / teyitsiz" : "Kapalı (teyitli)";
+    $("#asv-desc").textContent = v ? "Yalnızca eğilim" : "Tam hesap yapılır";
   }
   $("#write-tgl").onclick = () => act(async () => {
     const en = !(S.st && S.st.write.enabled);
@@ -110,6 +111,31 @@
     const m = ZONE[z.zone] || ["neutral", "i-info", "Hat aralığı dışı"];
     return `<span class="zone ${m[0]}"><svg><use href="#${m[1]}"/></svg>${m[2]}</span>`;
   }
+  // nedeni Türkçeleştir; "KOD: açıklama" biçiminde açıklamayı göster
+  function reasonText(x) {
+    const m = /^([A-Z_]+):\s*(.*)$/.exec(x);
+    if (m) return m[2];
+    return REASON_TR[x] || x;
+  }
+  // durum kodları tek satırda; sığmayanlar "+N" ile (üzerine gelince tamamı)
+  let lastCodes = null;
+  function renderCodes(list) {
+    const key = list.join("|"); if (key === lastCodes) return; lastCodes = key;
+    const box = $("#st-codes"); box.title = list.join("\n");
+    box.innerHTML = list.map((t) => `<span class="code">${esc(t)}</span>`).join("");
+    const items = Array.from(box.children); if (!items.length) return;
+    const W = box.clientWidth; let hidden = 0;
+    // ilk kod her zaman görünür (gerekirse "…" ile kısaltılır); sığmayan sonrakiler gizlenir
+    for (let i = items.length - 1; i >= 1; i--) {
+      const last = items[i];
+      if (last.offsetLeft + last.offsetWidth <= W - (hidden ? 40 : 0)) break;
+      last.style.display = "none"; hidden++;
+    }
+    if (hidden) {
+      items[0].style.maxWidth = `calc(100% - ${hidden === items.length - 1 ? 46 : 0}px)`;
+      box.insertAdjacentHTML("beforeend", `<span class="code more">+${hidden}</span>`);
+    }
+  }
   function render(st) {
     S.st = st;
     $("#ver").textContent = "v" + st.version;
@@ -128,14 +154,16 @@
     b.innerHTML = `<svg><use href="#${q[1]}"/></svg><span>${esc(label)}</span>`;
     let reason = "";
     if (st.quality === "offline") reason = c.error || "";
-    else if (r && r.Reason) reason = REASON_TR[r.Reason] || r.Reason;
-    $("#st-reason").textContent = reason;
+    else if (r && r.Reason) reason = reasonText(r.Reason);
+    const re = $("#st-reason"); re.textContent = reason; re.title = reason;
     const MODE = { TRACK: "Takip", FULL: "Tam arama", ASV: "ASV açık" };
-    $("#st-mode").textContent = r ? `${MODE[r.Solve_Mode] || r.Solve_Mode} · ${fmt(r.Solve_ms, 1)} ms` : "";
-    $("#st-codes").innerHTML = r ? r.Status.split("|").filter((x) => x !== "OK").map((k) => `<span class="code">${esc(STATUS_TR[k] || k)}</span>`).join("") : "";
-    $("#st-kv").innerHTML = r ? [["Çözüm sayısı", fmt(r.Root_Count, 0)], ["Yatak payı (bleed)", fmt(r.Bleed_pct, 2) + " %"],
-      ["Emiş kızgınlığı", fmt(r.SH_suc_K, 1) + " K"], ["Son hesap", r.Current ? "şimdi" : `${fmt((r.Display_Age_ms || 0) / 1000, 1)} sn önce`]]
-      .map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join("") : "";
+    $("#st-mode").textContent = (r ? `${MODE[r.Solve_Mode] || r.Solve_Mode} · ${fmt(r.Solve_ms, 1)} ms` : "") + (st.stats.hz ? ` · ${fmt(st.stats.hz, 0)} Hz` : "");
+    renderCodes(r ? r.Status.split("|").filter((x) => x !== "OK").map((k) => STATUS_TR[k] || k) : []);
+    const ok = r && r.Current;
+    $("#st-kv").innerHTML = [["Çözüm sayısı", r ? fmt(r.Root_Count, 0) : "—"], ["Yatak payı (bleed)", ok ? fmt(r.Bleed_pct, 2) + " %" : "—"],
+      ["Emiş kızgınlığı", ok ? fmt(r.SH_suc_K, 1) + " K" : "—"],
+      ["Son geçerli hesap", !r ? "—" : r.Current ? "şimdi" : r.Display_Age_ms > 0 ? `${fmt(r.Display_Age_ms / 1000, 1)} sn önce` : "yok"]]
+      .map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join("");
     // değerler
     const stale = !r || !r.Current;
     $$("[data-k]").forEach((el) => setVal(el, r ? r[el.dataset.k] : null));
@@ -154,12 +182,12 @@
       el.firstChild.nodeValue = fmt(ins[m.key], m.key === "RPM" ? 0 : m.unit === "°C" ? 2 : 4);
     });
     $("#frozen").textContent = st.frozen_s >= 3 ? `${fmt(st.frozen_s, 0)} sn'dir değişmiyor` : c.mode !== "ads" ? "simülasyon" : "";
-    $("#mini-perf").textContent = st.stats.hz ? `${fmt(st.stats.hz, 0)} Hz · ${fmt(st.stats.solve.p50, 1)} ms` : "—";
     if (st.hist && (!S.hist.length || st.hist[0] > S.hist[S.hist.length - 1][0])) {
       S.hist.push(st.hist);
       if (S.hist.length > 6000) S.hist.splice(0, S.hist.length - 6000);
     }
     renderEvents(st.events);
+    if (!S.fitted && window.VCSFit) { S.fitted = true; requestAnimationFrame(() => window.VCSFit.apply()); }
     scheduleDraw();
   }
 
@@ -192,6 +220,10 @@
     }
   }
   window.addEventListener("resize", scheduleDraw);
+  window.addEventListener("vcs-fit", () => { lastCodes = null; scheduleDraw(); });
+  $("#zoom-out").onclick = () => window.VCSFit.step(-1);
+  $("#zoom-in").onclick = () => window.VCSFit.step(1);
+  $("#zoom-val").ondblclick = () => window.VCSFit.reset();
   function buildCharts() {
     const box = $("#charts"); box.innerHTML = "";
     const defs = [
@@ -271,8 +303,9 @@
     $("#s-min").value = cy.min_interval_ms; $("#s-budget").value = cy.budget_ms; $("#s-full").value = cy.full_search_ms;
     $("#s-filter").value = cy.filter; $("#s-frozen").value = cy.frozen_s; $("#s-push").value = c.ui.push_hz;
     // paneldeki girdi listesi
-    $("#inputs").innerHTML = m.inputs.map((x) => `<dt>${x.label}</dt><dd><span id="in-${x.key}">—<small>${x.unit}</small></span></dd><div class="nm" title="${esc(c.inputs[x.key])}">${esc(c.inputs[x.key])}</div>`).join("");
+    $("#inputs").innerHTML = m.inputs.map((x) => `<dt title="${esc(c.inputs[x.key])}">${x.label}</dt><dd title="${esc(c.inputs[x.key])}"><span id="in-${x.key}">—<small>${x.unit}</small></span></dd>`).join("");
     S.dirty = false; renderDirty();
+    if (window.VCSFit) requestAnimationFrame(() => window.VCSFit.apply());
   }
   function collect() {
     const ins = {}, outs = {};

@@ -1,7 +1,9 @@
 /* VCS Monitor — hafif canvas grafikleri (zaman serisi, kompresör haritası, mini çizgi). */
 (function () {
   "use strict";
-  const DPR = () => Math.max(1, window.devicePixelRatio || 1);
+  // ekrana sığdırma ölçeği (fit.js): tuval keskin kalsın ve fare konumu doğru olsun
+  const SC = () => (window.VCSFit && window.VCSFit.scale) || 1;
+  const DPR = () => Math.max(1, window.devicePixelRatio || 1) * SC();
   let css = null;
   function colors() {
     if (css) return css;
@@ -63,7 +65,7 @@
       this.el = el; this.o = Object.assign({ height: 210, digits: 3, unit: "" }, o);
       Object.assign(this, setupCanvas(el, this.o.height));
       this.rows = []; this.hover = null;
-      this.c.addEventListener("mousemove", (e) => { const r = this.c.getBoundingClientRect(); this.hover = e.clientX - r.left; this.draw(); });
+      this.c.addEventListener("mousemove", (e) => { const r = this.c.getBoundingClientRect(); this.hover = (e.clientX - r.left) / SC(); this.draw(); });
       this.c.addEventListener("mouseleave", () => { this.hover = null; this.tip.style.display = "none"; this.draw(); });
       new ResizeObserver(() => this.draw()).observe(el);
     }
@@ -148,7 +150,7 @@
       let xmin = Infinity, xmax = -Infinity, ymin = Infinity, ymax = -Infinity;
       for (const ln of map.lines) for (const [x, y] of ln.points) { xmin = Math.min(xmin, x); xmax = Math.max(xmax, x); ymin = Math.min(ymin, y); ymax = Math.max(ymax, y); }
       this.base = { xmin, xmax, ymin, ymax };
-      this.c.addEventListener("mousemove", (e) => { const r = this.c.getBoundingClientRect(); this.hover = [e.clientX - r.left, e.clientY - r.top]; this.draw(); });
+      this.c.addEventListener("mousemove", (e) => { const r = this.c.getBoundingClientRect(); this.hover = [(e.clientX - r.left) / SC(), (e.clientY - r.top) / SC()]; this.draw(); });
       this.c.addEventListener("mouseleave", () => { this.hover = null; this.tip.style.display = "none"; this.draw(); });
       new ResizeObserver(() => this.draw()).observe(el);
     }

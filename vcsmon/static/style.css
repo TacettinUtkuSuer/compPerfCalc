@@ -96,8 +96,8 @@ main { padding: 20px 22px 40px; max-width: 1680px; margin: 0 auto; }
 .g2 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .g4 { grid-template-columns: repeat(4, minmax(0, 1fr)); }
 .g6 { grid-template-columns: repeat(6, minmax(0, 1fr)); }
-@media (max-width: 1200px) { .g6 { grid-template-columns: repeat(3, 1fr); } .g4 { grid-template-columns: repeat(2, 1fr); } }
-@media (max-width: 980px) { .g3, .g2 { grid-template-columns: 1fr; } .tabs { overflow-x: auto; } .topbar { flex-wrap: wrap; } }
+@media (max-width: 1200px) { html:not(.fitmode) .g6 { grid-template-columns: repeat(3, 1fr); } html:not(.fitmode) .g4 { grid-template-columns: repeat(2, 1fr); } }
+@media (max-width: 980px) { html:not(.fitmode) .g3, html:not(.fitmode) .g2 { grid-template-columns: 1fr; } .tabs { overflow-x: auto; } html:not(.fitmode) .topbar { flex-wrap: wrap; } }
 @media (max-width: 560px) { .g6, .g4 { grid-template-columns: repeat(2, 1fr); } main { padding: 14px; } }
 .mt { margin-top: 16px; }
 .card { background: var(--surface-1); border: 1px solid var(--border); border-radius: var(--radius); padding: 16px 18px; box-shadow: var(--shadow); min-width: 0; }
@@ -300,23 +300,67 @@ main { max-width: none; padding: 14px 16px 18px; }
 .charts .card { display: flex; flex-direction: column; min-height: 0; padding: 10px 14px; }
 .charts .card h3 { margin-bottom: 4px; }
 
-/* yeterince büyük ekranda: sayfa kaydırmasız, görünüm pencereye sığar */
-@media (min-width: 1100px) and (min-height: 660px) {
-  .view.fit.active { height: calc(100vh - var(--topbar-h) - 32px); }
-}
-/* küçük ekran / düşük yükseklik: alt alta, sabit yükseklikler */
-@media (max-width: 1099px), (max-height: 659px) {
-  #view-panel.active { display: block; }
-  .side { overflow: visible; display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); margin-bottom: 14px; }
-  .mainarea { display: flex; flex-direction: column; }
-  .chart.fill { flex: none; height: 320px; }
-  .charts { grid-auto-rows: 240px; }
-  .charts .chart.fill { height: auto; flex: 1; }
-}
+/* ---------------------------------------------------------------- HMI: ekrana sığdırma (fit.js)
+   #stage sabit mantıksal boyutta yerleşir ve pencereye ölçeklenir. Panel ve Grafikler
+   pencereyi tam doldurur; Performans/Ayarlar/Olaylar kendi içinde kaydırılır. */
+html.fitmode, html.fitmode body { height: 100%; overflow: hidden; }
+html.fitmode #stage { position: fixed; left: 0; top: 0; transform-origin: 0 0; display: flex; flex-direction: column; overflow: hidden; }
+html.fitmode .topbar { position: relative; flex: none; }
+html.fitmode main { flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; width: 100%; box-sizing: border-box; }
+html.fitmode .view.active { flex: none; }
+html.fitmode .view.fit.active { flex: 1; min-height: 0; }
+html.fitmode .side { overflow: hidden; }
+html.fitmode .maps { min-height: 240px; }
+
+/* küçük / dikey ekran: alt alta, sabit yükseklikler, sayfa kaydırılır */
+html:not(.fitmode) #view-panel.active { display: block; }
+html:not(.fitmode) .side { overflow: visible; display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); margin-bottom: 14px; }
+html:not(.fitmode) .mainarea { display: flex; flex-direction: column; }
+html:not(.fitmode) .chart.fill { flex: none; height: 320px; }
+html:not(.fitmode) .charts { grid-auto-rows: 240px; }
+html:not(.fitmode) .charts .chart.fill { height: auto; flex: 1; }
 @media (max-width: 760px) {
   .charts { grid-template-columns: 1fr; }
   .sub { grid-template-columns: repeat(2, 1fr); }
   .metrics { grid-template-columns: 1fr; }
 }
+
+/* yazı/ekran boyutu düğmeleri */
+.zoom { display: inline-flex; align-items: center; border: 1px solid var(--border); border-radius: 10px; background: var(--surface-1); height: 34px; }
+.zoom button { border: 0; background: transparent; color: var(--text-secondary); cursor: pointer; font-weight: 700; font-size: 12.5px; padding: 0 9px; height: 100%; }
+.zoom button:hover:not(:disabled) { color: var(--text-primary); }
+.zoom button:disabled { opacity: .35; cursor: default; }
+.zoom span { font-size: 11.5px; color: var(--text-tertiary); min-width: 34px; text-align: center; cursor: default; user-select: none; }
+html:not(.fitmode) .zoom { display: none; }
+
+/* sabit boyutlu kartlar: içerik değişince yükseklik değişmez */
+.clip { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.grow { flex: 1; min-width: 0; }
+.ctl .ctl-sep { height: 1px; background: var(--border); margin: 12px 0 11px; }
+.ctl .asv-text { min-width: 0; flex: 1; }
+.ctl .asv-text b { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.switch { width: 112px; height: 44px; flex: none; }
+.st-row { display: flex; align-items: center; gap: 12px; height: 40px; }
+.st-row .badge { flex: none; }
+.st-reason { flex: 1; min-width: 0; font-size: 12px; line-height: 1.35; color: var(--text-secondary);
+  display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; max-height: 2.7em; }
+.st-card .codes { flex-wrap: nowrap; overflow: hidden; height: 22px; margin-top: 8px; }
+.st-card .code { white-space: nowrap; flex: none; line-height: 18px; }
+.st-card .code.more { background: var(--surface-2); color: var(--text-primary); font-weight: 600; }
+.st-card .kv { margin-top: 8px; }
+.st-card .kv dd, .st-card .kv dt { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.stage h3 { min-height: 24px; }
+.kv.big dt, .kv.big dd { line-height: 1.55; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 #c-mode { flex-wrap: nowrap; max-width: 100%; }
 #c-mode button { white-space: nowrap; padding: 5px 8px; }
+/* sol sütun sıkı yerleşim (taban 1440×810 yüzeye sığar) */
+.side { gap: 10px; }
+.side .card { padding: 11px 14px; }
+.side .card h3 { margin-bottom: 8px; }
+.switch { height: 40px; }
+.ctl .ctl-sep { margin: 9px 0 8px; }
+.st-card .codes { margin-top: 6px; }
+.st-card .kv { margin-top: 6px; gap: 2px 12px; }
+.kv.big { gap: 2px 12px; }
+.kv.big dt, .kv.big dd { line-height: 1.5; }
+.st-card .code { max-width: 100%; overflow: hidden; text-overflow: ellipsis; box-sizing: border-box; }

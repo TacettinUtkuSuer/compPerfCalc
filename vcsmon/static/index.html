@@ -22,6 +22,7 @@
   <symbol id="i-wave" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" d="M2 12c2.5-5 5-5 7.5 0s5 5 7.5 0 3.5-3 5-2"/></symbol>
 </svg>
 
+<div id="stage">
 <header class="topbar">
   <div class="brand">
     <svg viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="9" fill="#338ced"/><path d="M7 22c3-1 5-4 7-8s4-6 7-6 4 1 4 1" fill="none" stroke="#fff" stroke-width="2.6" stroke-linecap="round"/><circle cx="20" cy="15" r="3.2" fill="#e76624" stroke="#fff" stroke-width="1.6"/></svg>
@@ -39,6 +40,9 @@
   <div class="spacer"></div>
   <span class="pill" id="pill-conn" title="PLC bağlantısı"><span class="dot"></span><span>Bağlanıyor…</span></span>
   <span class="pill" id="pill-write" title="PLC'ye yazma"><span class="dot"></span><span>Yazma</span></span>
+  <div class="zoom" title="Yazı ve ekran boyutu (yalnızca bu tarayıcıda saklanır)">
+    <button id="zoom-out" aria-label="Küçült">A−</button><span id="zoom-val" class="num">100%</span><button id="zoom-in" aria-label="Büyüt">A+</button>
+  </div>
   <button class="iconbtn" id="theme" title="Tema"><svg><use href="#i-sun"/></svg></button>
 </header>
 
@@ -46,7 +50,7 @@
   <!-- ============================================================ PANEL -->
   <section class="view active fit" id="view-panel">
     <aside class="side">
-      <div class="card">
+      <div class="card ctl">
         <h3>ASV — Anti-surge vanası</h3>
         <div class="asv-wrap">
           <button class="switch" id="asv" role="switch" aria-checked="false" aria-label="ASV">
@@ -54,22 +58,23 @@
             <span class="l0">KAPALI<small>0</small></span>
             <span class="l1">AÇIK<small>1</small></span>
           </button>
-          <div class="asv-text"><b id="asv-title">—</b><span class="muted tiny" id="asv-desc"></span></div>
+          <div class="asv-text"><b id="asv-title">—</b><span class="muted tiny clip" id="asv-desc"></span></div>
         </div>
-      </div>
-      <div class="card">
-        <h3>Hesap durumu <span class="right muted tiny num" id="st-mode"></span></h3>
-        <div class="status"><span class="badge neutral" id="st-badge"><svg><use href="#i-plug"/></svg><span>Bekleniyor</span></span></div>
-        <div class="muted tiny" id="st-reason" style="margin-top:8px"></div>
-        <div class="codes" id="st-codes"></div>
-        <dl class="kv" id="st-kv"></dl>
-      </div>
-      <div class="card">
+        <div class="ctl-sep"></div>
         <h3>PLC'ye yazma</h3>
         <div class="row">
           <button class="tgl big" id="write-tgl" role="switch" aria-label="PLC'ye yazma"></button>
-          <div style="min-width:0"><b id="write-title">Kapalı</b><div class="muted tiny" id="write-desc"></div></div>
+          <div class="grow"><b id="write-title" class="clip">Kapalı</b><div class="muted tiny clip" id="write-desc"></div></div>
         </div>
+      </div>
+      <div class="card st-card">
+        <h3>Hesap durumu <span class="right muted tiny num" id="st-mode"></span></h3>
+        <div class="st-row">
+          <span class="badge neutral" id="st-badge"><svg><use href="#i-plug"/></svg><span>Bekleniyor</span></span>
+          <div class="st-reason" id="st-reason"></div>
+        </div>
+        <div class="codes" id="st-codes"></div>
+        <dl class="kv" id="st-kv"></dl>
       </div>
       <div class="card">
         <h3>PLC girdileri <span class="right muted tiny" id="frozen"></span></h3>
@@ -81,7 +86,6 @@
           <dt>Yatak debisi</dt><dd data-k="Mdot_Bearing" data-d="4" data-u="kg/s">—</dd>
           <dt>Tahmini basma sıc.</dt><dd data-k="T_dis_pred_C" data-d="2" data-u="°C">—</dd>
           <dt>Basma sıc. hatası</dt><dd data-k="Delta_T_dis_K" data-d="2" data-u="K" data-sign="1">—</dd>
-          <dt>Çevrim / çözüm</dt><dd id="mini-perf">—</dd>
         </dl>
       </div>
     </aside>
@@ -237,7 +241,9 @@
     <div class="card"><h3>Son olaylar <span class="right muted tiny">en yeni üstte</span></h3><ul class="events" id="events"></ul></div>
   </section>
 </main>
+</div>
 <div class="toasts" id="toasts"></div>
+<script src="/static/fit.js"></script>
 <script src="/static/charts.js"></script>
 <script src="/static/app.js"></script>
 </body>
