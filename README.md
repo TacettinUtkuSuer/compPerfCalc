@@ -1,1 +1,139 @@
-# compPerfCalc
+# VCS Monitor
+
+Beckhoff PLC'den ADS ile kompresör ölçümlerini okur, iki kademeli kompresör harita
+hesabını (R1233zd(E), `anaKod/VCS.py`) gerçek zamanlı çalıştırır, sonuçları PLC'ye
+geri yazar ve tarayıcıdan izlenebilen bir web paneli sunar. Windows servisi olarak çalışır.
+
+## İndir
+
+**[Son sürümü indir → Releases](https://github.com/TacettinUtkuSuer/compPerfCalc/releases/latest)**
+
+`VCSMonitor-vX.Y.Z.exe` dosyasını indirin. Exe yalnızca `main` dalındaki her
+değişiklikte otomatik derlenir. Sürüm numarası dosya adında, web panelinin üst
+köşesinde ve Windows "Programlar ve Özellikler" listesinde görünür.
+
+## Kurulum
+
+1. Exe'ye çift tıklayın. Windows yönetici izni ister; servis kurmak için gereklidir.
+2. **Web portu** sorulur. İlk kurulumda öneri `8990`'dır, sonraki kurulumlarda
+   mevcut port önerilir. Enter varsayılanı kabul eder.
+3. **Web yönetici parolası** belirlenir. ASV anahtarı, PLC'ye yazma ve ayarlar
+   bu parolayla korunur. İzleme parolasızdır.
+4. Kurulum şunları yapar:
+   - `C:\Program Files\VCS Monitor\VCSMonitor.exe` dosyasını kopyalar.
+   - `VCSMonitor` adında otomatik başlayan bir Windows servisi oluşturur. Servis çökerse kendini yeniden başlatır.
+   - Güvenlik duvarında portu açar.
+   - Tarayıcıyı açar.
+5. Aynı ağdaki diğer bilgisayarlar `http://<bu-pc-ip>:<port>` adresinden bağlanır.
+
+**Güncelleme:** yeni exe'yi çalıştırıp `[1] Güncelle` seçin. Port, parola ve
+ayarlar korunur.
+**Kaldırma:** exe'yi çalıştırıp `[2] Kaldır` seçin ya da Windows "Programlar ve
+Özellikler" listesinden kaldırın.
+**Parolayı unutursanız:** exe'yi çalıştırın, `Güncelle` seçin ve yeni parola belirleyin.
+
+Ayarlar ve günlükler `C:\ProgramData\VCS Monitor\` klasöründedir (`config.json`, `logs\vcsmon.log`).
+
+### Ön koşullar (PLC tarafı)
+
+- Bu bilgisayarda **TwinCAT ADS router** kurulu olmalı: TwinCAT XAE/XAR veya
+  Beckhoff'un ücretsiz "TwinCAT 3 ADS" paketi. pyads, `TcAdsDll.dll`'i kullanır.
+- Beckhoff'ta bu bilgisayar için bir **statik rota** tanımlı olmalı. Ayrıca bu
+  bilgisayardan Beckhoff'a TCP 48898 erişimi gerekir.
+- ADS sembol adı TwinCAT proje adını içermez:
+  `PLC1.GVL_VCS.Scope_RPM` → `GVL_VCS.Scope_RPM`.
+
+## İlk ayar (web panel → Ayarlar)
+
+| Alan | Varsayılan |
+|---|---|
+| AMS NetID | `169.254.108.133.1.1` |
+| ADS portu | `852` |
+| Girdiler | `GVL_VCS.Scope_RPM`, `Comp_P_Suction`, `Comp_T_Suction`, `Comp_P_Cross`, `Comp_P_Dis`, `Comp_T_Dis` (mutlak bar, °C) |
+| Ana çıktılar (LREAL) | `Comp_Stage1/2_Map_mDot`, `Comp_Stage1/2_Map_PR`, `Comp_Stage1/2_Real_mDot` |
+| İkincil çıktılar | `Comp_Stage1/2_Corrected_Speed`, `Comp_Stage1/2_Map_Region` (DINT), `Comp_Stage1/2_Efficiency`, `Comp_Bearing_mDot`, `Comp_T_Dis_Predicted`, `Comp_T_Dis_Error` |
+
+1. Değişken adlarını kontrol edip **Kaydet**'e basın.
+2. **Bağlantıyı ve değişkenleri test et** düğmesi PLC'den bir kez okur ve tüm
+   sembollerin varlığını ve tipini gösterir. Bu test hiçbir şey yazmaz.
+3. Panelde **ASV** anahtarını ayarlayın. ASV PLC'den okunmaz, yalnızca bu
+   anahtardan gelir. Son değer hatırlanır.
+4. Sonuçlar doğru görünüyorsa **PLC'ye yazma** anahtarını açın. İlk kurulumda kapalıdır.
+
+### PLC'ye ne yazılır?
+
+- **Hesap güncel ise:** etkin olan tüm çıktılar her çevrimde tek bir ADS sum-write
+  isteğiyle yazılır.
+- **Hesap güncel değilse** (sensör hatası, yakınsamama, bağlantı sorunu):
+  - Diğer çıktılar son değerinde kalır.
+  - **Harita bölgesi çıktılarına `99` yazılır.** PLC bunu "geçersiz" göstergesi olarak kullanabilir.
+- **Bölge kodları:** `0` harita içi, `-1` sol (pompaj tarafı), `+1` sağ (tıkanma
+  tarafı), `-2` düşük devir, `-3` yüksek devir, `99` geçersiz.
+- **ASV = 1 iken:** varsayılan olarak yazmaya devam edilir, panel "Eğilim" gösterir.
+  Ayarlardan kapatılabilir.
+
+## Gerçek zaman ve performans
+
+- **Çevrim:** PLC oku (tek sum-read) → çöz → PLC'ye yaz (tek sum-write). Her
+  çevrim PLC'deki en güncel değeri okur, kuyruk birikmez. Sembol bilgisi bir kez
+  alınır, böylece çevrim başına yalnızca 2 ADS isteği olur ve PLC'ye yük binmez.
+- **Takip modu:** orijinal kod her çevrimde tüm olası çözümleri yaklaşık 340
+  fonksiyon çağrısıyla arıyordu. Artık son çözümden devam ediliyor. Tam arama
+  saniyede bir, girdiler belirgin değişince veya bir belirsizlik olduğunda yapılır.
+  - Sonuçlar orijinalle sayısal tolerans içinde aynıdır (`tests/test_estimator.py`).
+  - Tipik çözüm süresi yaklaşık 20 ms'den yaklaşık 0,8 ms'ye iner.
+- **Minimum çevrim aralığı:** iki çevrim başlangıcı arasındaki en kısa süre.
+  PLC'yi ve CPU'yu yormamak için bir üst hız sınırıdır. **Performans** sayfası
+  ölçülen sürelerden güvenli değeri önerir ve tek tıkla uygulatır.
+- **Windows ayarları:** servis yüksek öncelikle ve 1 ms zamanlayıcı çözünürlüğüyle çalışır.
+
+## Web panel
+
+| Sayfa | İçerik |
+|---|---|
+| **Panel** | ASV anahtarı, hesap durumu, PLC yazma anahtarı, iki kademenin ana değerleri, canlı kompresör haritaları (son 60 sn izi), PLC girdileri |
+| **Grafikler** | 1/5/10 dk zaman serileri (debi, PR, verim, devir, basınçlar, sıcaklıklar) |
+| **Performans** | ADS okuma/yazma, çözüm (takip/tam arama), çevrim süreleri (ortalama/p50/p99/en kötü), önerilen aralık |
+| **Ayarlar** | bağlantı, değişken eşleme, çevrim ayarları, parola, sürüm bilgisi |
+| **Olaylar** | bağlantı kopması, PLC durum değişimi, ayar değişiklikleri |
+
+Panel internete ihtiyaç duymaz. Tüm dosyalar exe'nin içindedir.
+
+## Geliştirme
+
+```bash
+pip install -r requirements.txt pytest
+```
+
+```bash
+python -m vcsmon run --sim --port 8990
+```
+
+```bash
+python -m pytest -q tests
+```
+
+`--sim`, PLC olmadan sentetik veriyle çalışır. `tests/test_ads.py` gerçek ADS
+protokolünü pyads test sunucusuyla dener (Linux).
+
+### Klasörler
+
+| Yol | İçerik |
+|---|---|
+| `anaKod/` | **Referans orijinal kod, değiştirilmez.** |
+| `ornekADSkod/` | Referans ADS örneği, değiştirilmez. |
+| `vcsmon/vcs_core.py` | `anaKod/VCS.py` kopyası. Tek fark isteğe bağlı `track` parametresidir. |
+| `vcsmon/estimator.py` | Takip modlu hızlı tahminci. |
+| `vcsmon/plc.py` | ADS (pyads) ve simülasyon kaynakları. |
+| `vcsmon/engine.py` | Gerçek zamanlı çevrim, istatistik ve olaylar. |
+| `vcsmon/web.py`, `vcsmon/static/` | Web sunucusu (yalnızca standart kütüphane) ve arayüz. |
+| `vcsmon/winservice.py` | Windows servisi, kurulum sihirbazı, kaldırma. |
+| `.github/workflows/release.yml` | `main` → test → exe → Windows'ta kurulum testi → Release. |
+
+### Sürümleme
+
+`VERSION` dosyasında ana ve ara sürüm durur (ör. `1.0`). Yama numarası GitHub
+Actions çalıştırma numarasıdır, örneğin `1.0.12`. Büyük bir değişiklikte
+`VERSION` dosyasını `1.1` veya `2.0` yapmak yeterlidir.
+
+> İzleme amaçlıdır. Vana veya kompresör komutu üretmez, güvenlik kararı vermez.

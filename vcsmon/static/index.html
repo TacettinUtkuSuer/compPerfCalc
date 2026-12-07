@@ -1,0 +1,274 @@
+<!DOCTYPE html>
+<html lang="tr" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>VCS Monitor</title>
+<link rel="icon" href="/static/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/static/style.css">
+<script src="/static/theme.js"></script>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol id="i-check" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" d="M20 6 9 17l-5-5"/></symbol>
+  <symbol id="i-alert" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" d="M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0zM12 9v4m0 4h.01"/></symbol>
+  <symbol id="i-x" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" d="M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zm3 6-6 6m0-6 6 6"/></symbol>
+  <symbol id="i-trend" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" d="m3 17 6-6 4 4 8-8m0 0h-5m5 0v5"/></symbol>
+  <symbol id="i-plug" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" d="M9 2v6m6-6v6M6 8h12v4a6 6 0 0 1-12 0zm6 10v4"/></symbol>
+  <symbol id="i-info" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" d="M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zm0 8v5m0-8h.01"/></symbol>
+  <symbol id="i-lock" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" d="M6 11h12v10H6zM8.5 11V7.5a3.5 3.5 0 0 1 7 0V11"/></symbol>
+  <symbol id="i-user" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" d="M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zm-7 9a7 7 0 0 1 14 0"/></symbol>
+  <symbol id="i-out" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" d="M15 4h4v16h-4M10 8l-4 4 4 4m-4-4h11"/></symbol>
+  <symbol id="i-sun" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" d="M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8zm0-6v2m0 16v2M4.9 4.9l1.4 1.4m11.4 11.4 1.4 1.4M2 12h2m16 0h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></symbol>
+  <symbol id="i-moon" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round" d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/></symbol>
+  <symbol id="i-play" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round" d="M7 4v16l13-8z"/></symbol>
+</svg>
+
+<header class="topbar">
+  <div class="brand">
+    <svg viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="9" fill="#338ced"/><path d="M7 22c3-1 5-4 7-8s4-6 7-6 4 1 4 1" fill="none" stroke="#fff" stroke-width="2.6" stroke-linecap="round"/><circle cx="20" cy="15" r="3.2" fill="#e76624" stroke="#fff" stroke-width="1.6"/></svg>
+    VCS Monitor
+    <span class="chip num" id="ver">v…</span>
+    <a class="chip update hidden" id="upd" target="_blank" rel="noopener">Yeni sürüm</a>
+  </div>
+  <nav class="tabs" role="tablist">
+    <button class="tab active" data-view="panel">Panel</button>
+    <button class="tab" data-view="charts">Grafikler</button>
+    <button class="tab" data-view="perf">Performans</button>
+    <button class="tab" data-view="settings">Ayarlar</button>
+    <button class="tab" data-view="events">Olaylar</button>
+  </nav>
+  <div class="spacer"></div>
+  <span class="pill" id="pill-conn" title="PLC bağlantısı"><span class="dot"></span><span>Bağlanıyor…</span></span>
+  <span class="pill" id="pill-write" title="PLC'ye yazma"><span class="dot"></span><span>Yazma</span></span>
+  <button class="iconbtn" id="theme" title="Tema"><svg><use href="#i-sun"/></svg></button>
+  <button class="btn" id="login-btn"><svg><use href="#i-user"/></svg><span>Giriş</span></button>
+</header>
+
+<main>
+  <!-- ============================================================ PANEL -->
+  <section class="view active" id="view-panel">
+    <div class="grid g3">
+      <div class="card">
+        <h3>ASV — Anti-surge vanası</h3>
+        <div class="asv-wrap">
+          <button class="switch" id="asv" role="switch" aria-checked="false" aria-label="ASV">
+            <span class="knob"></span>
+            <span class="l0">KAPALI<small>0</small></span>
+            <span class="l1">AÇIK<small>1</small></span>
+          </button>
+          <div class="asv-text">
+            <b id="asv-title">—</b>
+            <span class="muted tiny" id="asv-desc">0 = kapalı teyitli, 1 = açık veya teyitsiz</span>
+            <div class="lockhint" id="asv-lock"><svg><use href="#i-lock"/></svg>Değiştirmek için giriş yapın</div>
+          </div>
+        </div>
+      </div>
+      <div class="card">
+        <h3>Hesap durumu <span class="right muted tiny num" id="st-mode"></span></h3>
+        <div class="status"><span class="badge neutral" id="st-badge"><svg><use href="#i-plug"/></svg><span>Bekleniyor</span></span>
+          <span class="muted tiny" id="st-reason"></span></div>
+        <div class="codes" id="st-codes"></div>
+        <dl class="kv" id="st-kv"></dl>
+      </div>
+      <div class="card">
+        <h3>PLC'ye yazma</h3>
+        <div class="row">
+          <button class="tgl big" id="write-tgl" role="switch" aria-label="PLC'ye yazma"></button>
+          <div>
+            <b id="write-title">Kapalı</b>
+            <div class="muted tiny" id="write-desc">Hesaplanan değerler PLC'ye yazılmıyor</div>
+          </div>
+        </div>
+        <div class="lockhint" id="write-lock"><svg><use href="#i-lock"/></svg>Değiştirmek için giriş yapın</div>
+      </div>
+    </div>
+
+    <div class="grid g2 mt">
+      <div class="card stage" style="--c: var(--series-1)" id="stage1">
+        <h3><span class="sw"></span>Kademe 1 <span class="right muted tiny" id="reg1"></span></h3>
+        <div class="metrics">
+          <div class="metric"><div class="lbl">Harita debisi</div><div class="val" data-k="Mdot_Corr_1" data-d="4">—<small>kg/s</small></div><canvas data-spark="Mdot_Corr_1"></canvas></div>
+          <div class="metric"><div class="lbl">Basınç oranı (TT)</div><div class="val" data-k="PR_TT_1" data-d="4">—</div><canvas data-spark="PR_TT_1"></canvas></div>
+          <div class="metric"><div class="lbl">Gerçek debi</div><div class="val" data-k="Mdot_Real_1" data-d="4">—<small>kg/s</small></div><canvas data-spark="Mdot_Real_1"></canvas></div>
+        </div>
+        <div class="sub">
+          <div>Düzeltilmiş devir<b data-k="RPM_Corr_1" data-d="0" data-u="rpm">—</b></div>
+          <div>Verim<b data-k="Eta_1" data-pct="1">—</b></div>
+          <div>Giriş toplam sıcaklığı<b data-k="Tt_1in_C" data-d="2" data-u="°C">—</b></div>
+        </div>
+      </div>
+      <div class="card stage" style="--c: var(--series-2)" id="stage2">
+        <h3><span class="sw"></span>Kademe 2 <span class="right muted tiny" id="reg2"></span></h3>
+        <div class="metrics">
+          <div class="metric"><div class="lbl">Harita debisi</div><div class="val" data-k="Mdot_Corr_2" data-d="4">—<small>kg/s</small></div><canvas data-spark="Mdot_Corr_2"></canvas></div>
+          <div class="metric"><div class="lbl">Basınç oranı (TT)</div><div class="val" data-k="PR_TT_2" data-d="4">—</div><canvas data-spark="PR_TT_2"></canvas></div>
+          <div class="metric"><div class="lbl">Gerçek debi</div><div class="val" data-k="Mdot_Real_2" data-d="4">—<small>kg/s</small></div><canvas data-spark="Mdot_Real_2"></canvas></div>
+        </div>
+        <div class="sub">
+          <div>Düzeltilmiş devir<b data-k="RPM_Corr_2" data-d="0" data-u="rpm">—</b></div>
+          <div>Verim<b data-k="Eta_2" data-pct="1">—</b></div>
+          <div>Giriş toplam sıcaklığı<b data-k="Tt_2in_C" data-d="2" data-u="°C">—</b></div>
+        </div>
+      </div>
+    </div>
+
+    <div class="grid g2 mt">
+      <div class="card">
+        <h3>Kademe 1 haritası <span class="right legend"><span><i class="pt" style="background:var(--series-1)"></i>Çalışma noktası</span><span><i class="dash"></i>Pompaj hattı</span></span></h3>
+        <div class="chart" id="map1"></div>
+      </div>
+      <div class="card">
+        <h3>Kademe 2 haritası <span class="right legend"><span><i class="pt" style="background:var(--series-2)"></i>Çalışma noktası</span><span><i class="dash"></i>Pompaj hattı</span></span></h3>
+        <div class="chart" id="map2"></div>
+      </div>
+    </div>
+
+    <div class="section-title">PLC girdileri <span class="muted tiny" id="frozen" style="text-transform:none;letter-spacing:0"></span></div>
+    <div class="grid g6" id="inputs"></div>
+
+    <div class="section-title">Diğer sonuçlar</div>
+    <div class="grid g4">
+      <div class="tile"><div class="lbl">Yatak debisi</div><div class="val" data-k="Mdot_Bearing" data-d="4">—<small>kg/s</small></div></div>
+      <div class="tile"><div class="lbl">Tahmini basma sıcaklığı</div><div class="val" data-k="T_dis_pred_C" data-d="2">—<small>°C</small></div></div>
+      <div class="tile"><div class="lbl">Basma sıcaklığı hatası</div><div class="val" data-k="Delta_T_dis_K" data-d="2" data-sign="1">—<small>K</small></div></div>
+      <div class="tile"><div class="lbl">Çevrim / çözüm süresi</div><div class="val" id="mini-perf">—</div></div>
+    </div>
+  </section>
+
+  <!-- ============================================================ GRAFİKLER -->
+  <section class="view" id="view-charts">
+    <div class="toolbar">
+      <div class="seg" id="win">
+        <button data-s="60" class="active">1 dk</button><button data-s="300">5 dk</button><button data-s="600">10 dk</button>
+      </div>
+      <span class="muted tiny">Fareyi grafik üzerinde gezdirerek değerleri görün. Boşluklar hesabın geçersiz olduğu anlardır.</span>
+    </div>
+    <div class="grid g2" id="charts"></div>
+  </section>
+
+  <!-- ============================================================ PERFORMANS -->
+  <section class="view" id="view-perf">
+    <div class="grid g4">
+      <div class="card"><h3>Çevrim hızı</h3><div class="big-number" id="pf-hz">—</div><div class="muted tiny" id="pf-hz-sub"></div></div>
+      <div class="card"><h3>Çözüm süresi (takip, p99)</h3><div class="big-number" id="pf-track">—</div><div class="muted tiny" id="pf-track-sub"></div></div>
+      <div class="card"><h3>ADS okuma (p99)</h3><div class="big-number" id="pf-read">—</div><div class="muted tiny" id="pf-read-sub"></div></div>
+      <div class="card"><h3>Önerilen min. aralık</h3><div class="big-number" id="pf-rec">—</div>
+        <div class="row" style="margin-top:8px"><button class="btn" id="pf-apply">Uygula</button><span class="muted tiny" id="pf-cur"></span></div></div>
+    </div>
+    <div class="grid g2 mt">
+      <div class="card">
+        <h3>Süreler (ms) <span class="right"><button class="btn" id="pf-reset">Sıfırla</button></span></h3>
+        <table><thead><tr><th>Adım</th><th class="r">Ortalama</th><th class="r">p50</th><th class="r">p99</th><th class="r">En kötü</th><th class="r">Örnek</th></tr></thead>
+          <tbody id="pf-table"></tbody></table>
+      </div>
+      <div class="card">
+        <h3>Sayaçlar</h3>
+        <dl class="kv" id="pf-counts"></dl>
+        <div class="notice mt"><svg><use href="#i-info"/></svg><div>
+          <b>Bu değerler nasıl okunur?</b> Her çevrimde PLC'den tüm girdiler tek ADS isteğiyle okunur, hesaplanır ve tüm çıktılar tek istekle yazılır.
+          Hesap çoğunlukla bir önceki çözümden devam eder (<i>takip</i>); belirli aralıklarla ya da girdiler belirgin değişince tüm olası çözümler yeniden aranır (<i>tam arama</i>).
+          Tam arama yalnızca o çevrimi uzatır, birikme yaratmaz. <b>Önerilen min. aralık</b>, olağan çevrimin p99 süresine %50 pay eklenerek bulunur.
+        </div></div>
+      </div>
+    </div>
+    <div class="card mt"><h3>Çözüm süresi geçmişi</h3><div class="chart" id="perf-chart"></div></div>
+  </section>
+
+  <!-- ============================================================ AYARLAR -->
+  <section class="view" id="view-settings">
+    <div class="notice warn hidden" id="set-locked"><svg><use href="#i-lock"/></svg><div>Ayarları değiştirmek için <a href="#" id="set-login">giriş yapın</a>. Şu an yalnızca görüntülüyorsunuz.</div></div>
+
+    <div class="section-title">PLC bağlantısı</div>
+    <div class="card">
+      <div class="grid g4">
+        <div class="field"><label>Kaynak</label>
+          <div class="seg" id="c-mode"><button data-v="ads">PLC (ADS)</button><button data-v="sim">Simülasyon</button></div>
+          <span class="help">Simülasyon, PLC olmadan arayüzü denemek içindir.</span></div>
+        <div class="field"><label for="c-net">AMS NetID</label><input type="text" class="mono" id="c-net" placeholder="169.254.108.133.1.1">
+          <span class="help">Beckhoff'un AMS NetID'si.</span></div>
+        <div class="field"><label for="c-port">ADS portu</label><input type="number" id="c-port" min="1" max="65535">
+          <span class="help">TwinCAT 3 PLC çalışma zamanı: 851 (1.), 852 (2.) …</span></div>
+        <div class="field"><label for="c-ip">IP adresi (isteğe bağlı)</label><input type="text" class="mono" id="c-ip" placeholder="boş = rota tablosundan">
+          <span class="help">Windows'ta TwinCAT rota tablosu kullanılır, genelde boş bırakılır.</span></div>
+      </div>
+      <div class="row mt"><button class="btn" id="test-btn"><svg><use href="#i-play"/></svg>Bağlantıyı ve değişkenleri test et</button>
+        <span class="muted tiny">PLC'den bir kez okur ve tüm sembolleri kontrol eder; hiçbir şey yazmaz. Önce kaydedin.</span></div>
+      <div id="test-out" class="mt hidden"></div>
+    </div>
+
+    <div class="section-title">Girdi değişkenleri (PLC → hesap)</div>
+    <div class="card">
+      <div class="notice" style="margin-bottom:12px"><svg><use href="#i-info"/></svg><div>ADS sembol adı TwinCAT'teki proje adını içermez: <span class="mono">PLC1.GVL_VCS.Scope_RPM</span> yerine <span class="mono">GVL_VCS.Scope_RPM</span> yazılır. Basınçlar mutlak bar, sıcaklıklar °C olmalı.</div></div>
+      <table><thead><tr><th style="width:28%">Hesap girdisi</th><th style="width:10%">Birim</th><th>PLC değişkeni</th></tr></thead><tbody id="in-table"></tbody></table>
+    </div>
+
+    <div class="section-title">Çıktı değişkenleri (hesap → PLC)</div>
+    <div class="card">
+      <table><thead><tr><th style="width:56px">Yaz</th><th style="width:28%">Sonuç</th><th style="width:10%">Birim</th><th>PLC değişkeni</th></tr></thead><tbody id="out-table"></tbody></table>
+      <div class="notice mt"><svg><use href="#i-info"/></svg><div>Hesap güncel değilken (sensör hatası, yakınsamama, PLC bağlantı sorunu) diğer çıktılar son değerinde kalır, <b>harita bölgesi çıktılarına 99</b> yazılır.
+        Bölge kodları: 0 harita içi, −1 sol (pompaj tarafı), +1 sağ (tıkanma tarafı), −2 düşük devir, −3 yüksek devir, 99 geçersiz.</div></div>
+      <div class="row mt"><button class="tgl" id="s-wasv" role="switch"></button><div><b>ASV açıkken de yaz</b><div class="muted tiny">ASV = 1 iken sonuç yalnızca eğilim takibi içindir.</div></div></div>
+    </div>
+
+    <div class="section-title">Çevrim ve hesap</div>
+    <div class="card">
+      <div class="grid g3">
+        <div class="field"><label for="s-min">Minimum çevrim aralığı (ms)</label><input type="number" id="s-min" min="1" max="10000">
+          <span class="help">İki çevrim başlangıcı arasındaki en kısa süre. Hesap bu süreden kısa biterse kalan süre beklenir; uzun sürerse sonraki çevrim hemen başlar. PLC'yi ve CPU'yu gereksiz yormamak için bir üst sınırdır. Performans sayfası güvenli değeri önerir.</span></div>
+        <div class="field"><label for="s-budget">Çözüm süre sınırı (ms)</label><input type="number" id="s-budget" min="5" max="5000">
+          <span class="help">Tek bir çözüm bu süreyi aşarsa arama kesilir ve sonuç geçersiz işaretlenir (TIME_BUDGET).</span></div>
+        <div class="field"><label for="s-full">Tam arama aralığı (ms)</label><input type="number" id="s-full" min="100" max="60000">
+          <span class="help">Takip modunda bile en geç bu aralıkla tüm olası çözümler yeniden aranır.</span></div>
+        <div class="field"><label for="s-filter">Girdi süzgeci</label>
+          <select id="s-filter"><option value="1">Yok</option><option value="3">Medyan (3 örnek)</option><option value="5">Medyan (5 örnek)</option><option value="7">Medyan (7 örnek)</option></select>
+          <span class="help">Gürültülü sensörlerde ani sıçramaları bastırır, gecikmeyi biraz artırır.</span></div>
+        <div class="field"><label for="s-frozen">Donmuş veri uyarısı (sn)</label><input type="number" id="s-frozen" min="1" max="3600">
+          <span class="help">Girdiler bu süre boyunca hiç değişmezse uyarı verilir.</span></div>
+        <div class="field"><label for="s-push">Ekran yenileme (Hz)</label><input type="number" id="s-push" min="1" max="30">
+          <span class="help">Yalnızca arayüzü etkiler; hesap hızından bağımsızdır.</span></div>
+      </div>
+      <div class="row mt"><button class="tgl" id="s-upd" role="switch"></button><div><b>Yeni sürüm kontrolü</b><div class="muted tiny">İnternet varsa GitHub'daki son sürüm kontrol edilir.</div></div></div>
+    </div>
+
+    <div class="savebar hidden" id="savebar">
+      <span class="muted" id="save-state">Değişiklik yok</span><span class="spacer"></span>
+      <button class="btn" id="revert">Geri al</button><button class="btn primary" id="save">Kaydet</button>
+    </div>
+
+    <div class="section-title">Güvenlik</div>
+    <div class="card">
+      <div class="grid g3">
+        <div class="field"><label for="pw-old">Mevcut parola</label><input type="password" id="pw-old" autocomplete="current-password"></div>
+        <div class="field"><label for="pw-new">Yeni parola</label><input type="password" id="pw-new" autocomplete="new-password"></div>
+        <div class="field"><label>&nbsp;</label><button class="btn" id="pw-btn">Parolayı değiştir</button></div>
+      </div>
+      <p class="muted tiny" style="margin:10px 0 0">Parolayı unutursanız kurulum dosyasını yeniden çalıştırıp “Güncelle” seçerek yeni parola belirleyebilirsiniz.</p>
+    </div>
+
+    <div class="section-title">Hakkında</div>
+    <div class="card"><dl class="kv" id="about"></dl></div>
+  </section>
+
+  <!-- ============================================================ OLAYLAR -->
+  <section class="view" id="view-events">
+    <div class="card"><h3>Son olaylar <span class="right muted tiny">en yeni üstte</span></h3><ul class="events" id="events"></ul></div>
+  </section>
+</main>
+<footer id="foot">VCS Monitor</footer>
+
+<div class="modal-bg hidden" id="modal">
+  <form class="modal" id="login-form">
+    <h2 id="m-title">Giriş</h2>
+    <p id="m-desc">ASV, PLC'ye yazma ve ayarlar için yönetici parolası gerekir.</p>
+    <div class="field"><label for="m-pw">Parola</label><input type="password" id="m-pw" autocomplete="current-password" required></div>
+    <div class="field hidden" id="m-pw2-f" style="margin-top:10px"><label for="m-pw2">Parola tekrar</label><input type="password" id="m-pw2" autocomplete="new-password"></div>
+    <div class="err-text" id="m-err"></div>
+    <div class="actions"><button type="button" class="btn" id="m-cancel">Vazgeç</button><button type="submit" class="btn primary" id="m-ok">Giriş yap</button></div>
+  </form>
+</div>
+<div class="toasts" id="toasts"></div>
+<script src="/static/charts.js"></script>
+<script src="/static/app.js"></script>
+</body>
+</html>
