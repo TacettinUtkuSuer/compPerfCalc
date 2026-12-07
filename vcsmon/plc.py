@@ -164,7 +164,47 @@ class SimSource:
         return {n: {"ok": True, "type": "SIM"} for n in names}
 
 
+class SimAdsSource:
+    """Girdiler simülasyondan, çıktılar ADS ile gerçek PLC'ye.
+
+    PLC bağlantısını ve çıktı değişkenlerini, kompresör çalışmadan denemek için.
+    Bağlantı, PLC durumu ve sembol kontrolü gerçek ADS üzerinden yapılır.
+    """
+    kind = "simads"
+
+    def __init__(self, ams_net_id: str, ams_port: int, ip: str = ""):
+        self.ads = AdsSource(ams_net_id, ams_port, ip)
+        self.sim = SimSource()
+
+    @property
+    def connected(self) -> bool:
+        return self.ads.connected
+
+    def open(self):
+        self.ads.open()
+        self.sim.open()
+
+    def close(self):
+        self.ads.close()
+        self.sim.close()
+
+    def read_state(self):
+        return self.ads.read_state()
+
+    def read(self, names):
+        return self.sim.read(names)
+
+    def write(self, values):
+        self.ads.write(values)
+
+    def symbol_info(self, names):
+        return self.ads.symbol_info(names)
+
+
 def make_source(conn_cfg: dict):
-    if conn_cfg.get("mode") == "sim":
+    mode = conn_cfg.get("mode")
+    if mode == "sim":
         return SimSource()
+    if mode == "simads":
+        return SimAdsSource(conn_cfg["ams_net_id"], conn_cfg["ams_port"], conn_cfg.get("ip", ""))
     return AdsSource(conn_cfg["ams_net_id"], conn_cfg["ams_port"], conn_cfg.get("ip", ""))

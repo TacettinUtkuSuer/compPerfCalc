@@ -18,6 +18,7 @@ from collections import deque
 from . import __version__
 from .config import INPUTS, INT_OUTPUTS, INVALID_REGION, OUTPUTS, ConfigStore
 from .estimator import Config, FastEstimator, Sample
+from .mapdata import surge_status
 from .plc import PlcError, make_source
 
 log = logging.getLogger("vcsmon.engine")
@@ -149,8 +150,9 @@ class Engine:
                     backoff = 1.0
                     plc_state = None
                     est = None
-                    self.event("info", "Simülasyon modu" if c["mode"] == "sim" else
-                               f"Hedef PLC: {c['ams_net_id']}:{c['ams_port']}")
+                    self.event("info", {"sim": "Simülasyon modu (PLC kullanılmıyor)",
+                                        "simads": f"Simülasyon → PLC modu: girdiler simülasyondan, çıktılar {c['ams_net_id']}:{c['ams_port']}"}
+                               .get(c["mode"], f"Hedef PLC: {c['ams_net_id']}:{c['ams_port']}"))
                 cyc = cfg["cycle"]
                 k = (cyc["budget_ms"], cyc["full_search_ms"])
                 if k != est_key:
@@ -173,7 +175,7 @@ class Engine:
                         backoff = 1.0
                         plc_state = None
                         next_state_check = 0.0
-                        self.event("info", "PLC bağlantısı kuruldu" if src.kind == "ads" else "Simülasyon başladı")
+                        self.event("info", "Simülasyon başladı" if src.kind == "sim" else "PLC bağlantısı kuruldu")
                     except PlcError as e:
                         msg = str(e)
                         if msg != conn_error:
@@ -400,6 +402,8 @@ class Engine:
             "inputs": inputs if connected else None,
             "frozen_s": round(now - frozen_since, 1) if frozen_since else 0,
             "result": r,
+            "surge": ({str(i): surge_status(i, r.get(f"Mdot_Corr_{i}"), r.get(f"PR_TT_{i}")) for i in (1, 2)}
+                      if r and r.get("Current") else None),
             "quality": q,
             "stats": self.stats(),
             "events": list(self.events)[-25:],

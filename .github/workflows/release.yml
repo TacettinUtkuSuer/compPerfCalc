@@ -57,6 +57,7 @@ jobs:
             --icon build/icon.ico \
             --version-file build/version_info.txt \
             --add-data "vcsmon/static;vcsmon/static" \
+            --add-data "vcsmon/data;vcsmon/data" \
             --hidden-import win32timezone \
             --hidden-import pyads \
             --collect-submodules vcsmon \
@@ -69,7 +70,7 @@ jobs:
           $exe = "dist\VCSMonitor-v$ver.exe"
           $v = (& $exe --version | Out-String).Trim()
           if ($v -ne $ver) { throw "Sürüm uyuşmuyor: $v" }
-          & $exe install --port 8990 --password "ci-test-1234" --sim
+          & $exe install --port 8990 --sim
           if ($LASTEXITCODE -ne 0) { Get-Content "$env:ProgramData\VCS Monitor\logs\vcsmon.log" -ErrorAction SilentlyContinue; throw "Kurulum başarısız ($LASTEXITCODE)" }
           sc.exe query VCSMonitor
           $info = Invoke-RestMethod http://127.0.0.1:8990/api/info
@@ -102,7 +103,7 @@ jobs:
             echo "## VCS Monitor v$VER"
             echo
             echo "**İndir:** \`VCSMonitor-v$VER.exe\` (aşağıda, Assets). Çift tıklayın, kurulum sihirbazı açılır."
-            echo "Mevcut kurulumun üzerine çalıştırmak güncelleme yapar; port, parola ve ayarlar korunur."
+            echo "Mevcut kurulumun üzerine çalıştırmak güncelleme yapar; port ve ayarlar korunur."
             echo
             echo "SHA-256: \`$(sha256sum "$EXE" | cut -d' ' -f1)\`"
             echo

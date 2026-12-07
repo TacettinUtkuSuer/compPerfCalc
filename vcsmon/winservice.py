@@ -2,7 +2,6 @@
 from __future__ import annotations
 
 import ctypes
-import getpass
 import json
 import os
 import shutil
@@ -14,7 +13,7 @@ import urllib.request
 import webbrowser
 from pathlib import Path
 
-from . import __version__, auth
+from . import __version__
 from .config import DEFAULT_PORT, DISPLAY_NAME, SERVICE_NAME, ConfigStore
 
 INSTALL_DIR = Path(os.environ.get("PROGRAMFILES", r"C:\Program Files")) / DISPLAY_NAME
@@ -176,7 +175,7 @@ def local_ips() -> list[str]:
 
 
 # ====================================================================== kurulum
-def install(port: int, password: str | None, sim: bool = False, log=print) -> int:
+def install(port: int, sim: bool = False, log=print) -> int:
     if not is_admin():
         log("Kurulum için yönetici yetkisi gerekiyor.")
         return 2
@@ -201,8 +200,6 @@ def install(port: int, password: str | None, sim: bool = False, log=print) -> in
         log(f"• Program kopyalandı: {dst}")
 
     patch = {"web_port": int(port)}
-    if password:
-        patch["password_hash"] = auth.hash_password(password)
     if sim:
         patch["connection"] = {"mode": "sim"}
     store.update(patch)
@@ -270,19 +267,6 @@ def _ask(prompt: str, default: str = "") -> str:
     return v or default
 
 
-def _ask_password() -> str:
-    while True:
-        p1 = getpass.getpass("  Web yönetici parolası (en az 6 karakter): ")
-        prob = auth.password_problem(p1)
-        if prob:
-            print("  ! " + prob)
-            continue
-        p2 = getpass.getpass("  Parola tekrar: ")
-        if p1 != p2:
-            print("  ! Parolalar aynı değil")
-            continue
-        return p1
-
 
 def wizard() -> int:
     os.system("")  # ANSI renkleri etkinleştir
@@ -335,17 +319,9 @@ def wizard() -> int:
             continue
         break
 
-    password = None
-    if store.get("password_hash"):
-        if _ask("Mevcut web parolası korunsun mu? [E/h]: ", "e").lower().startswith("h"):
-            password = _ask_password()
-    else:
-        print("\nWeb arayüzünde ASV, PLC'ye yazma ve ayarlar bu parolayla korunur.")
-        password = _ask_password()
-
     print()
     try:
-        rc = install(port, password)
+        rc = install(port)
     except Exception as e:  # noqa: BLE001
         print(f"! Kurulum hatası: {e}")
         rc = 1

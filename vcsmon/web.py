@@ -2,15 +2,14 @@
 
 * GET  /               → arayüz
 * GET  /api/stream     → canlı durum (Server-Sent Events)
-* GET  /api/state, /api/history, /api/map, /api/config, /api/info, /api/session
-* POST /api/login, /api/logout, /api/asv, /api/write, /api/config, /api/test,
-       /api/password, /api/stats/reset, /api/setup  (oturum + X-VCS başlığı gerekir)
+* GET  /api/state, /api/history, /api/map, /api/config, /api/info
+* POST /api/asv, /api/write, /api/config, /api/test, /api/stats/reset (X-VCS başlığı gerekir)
 
-İzleme herkese açıktır; ASV, yazma ve ayar değişiklikleri parola ister.
+Parola yoktur: ağdaki herkes izleyebilir ve ayar değiştirebilir. Her değişiklik,
+yapan bilgisayarın IP adresiyle Olaylar listesine yazılır.
 """
 from __future__ import annotations
 
-import ipaddress
 import json
 import logging
 import mimetypes
@@ -18,11 +17,10 @@ import socket
 import threading
 import time
 import urllib.request
-from http import cookies
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
-from . import __version__, auth
+from . import __version__
 from .config import INPUTS, OUTPUTS, ConfigStore, validate_patch
 from .engine import HIST_FIELDS, Engine
 from .mapdata import maps
@@ -71,7 +69,6 @@ class App:
     def __init__(self, store: ConfigStore, engine: Engine):
         self.store = store
         self.engine = engine
-        self.sessions = auth.Sessions()
         self.updates = UpdateChecker(store)
         self.sse_count = 0
         self.sse_lock = threading.Lock()
@@ -145,20 +142,6 @@ class _Handler(BaseHTTPRequestHandler):
     def _err(self, code, msg):
         self._send(code, _json({"ok": False, "error": msg}))
 
-    def _token(self):
-        c = cookies.SimpleCookie(self.headers.get("Cookie", ""))
-        m = c.get("vcs_session")
-        return m.value if m else None
-
-    def _authed(self) -> bool:
-        return self.app.sessions.valid(self._token())
-
-    def _is_local(self) -> bool:
-        try:
-            return ipaddress.ip_address(self.client_address[0]).is_loopback
-        except ValueError:
-            return False
-
     def _body(self) -> dict:
         n = int(self.headers.get("Content-Length") or 0)
         if n > 256 * 1024:
@@ -191,9 +174,7 @@ class _Handler(BaseHTTPRequestHandler):
         if path == "/api/map":
             return self._ok(maps())
         if path == "/api/config":
-            cfg = a.store.snapshot()
-            cfg.pop("password_hash", None)
-            return self._ok({"config": cfg,
+            return self._ok({"config": a.store.snapshot(),
                              "inputs": [{"key": k, "label": l, "unit": u} for k, l, u in INPUTS],
                              "outputs": [{"key": k, "label": l, "unit": u, "group": g} for k, l, u, g in OUTPUTS]})
         if path == "/api/info":
@@ -202,9 +183,6 @@ class _Handler(BaseHTTPRequestHandler):
                              "update_available": _newer(up.latest, __version__),
                              "data_dir": str(a.store.path.parent), "ips": local_ips(),
                              "port": a.store.get("web_port")})
-        if path == "/api/session":
-            return self._ok({"authed": self._authed(), "has_password": bool(a.store.get("password_hash")),
-                             "local": self._is_local()})
         return self._err(404, "Bulunamadı")
 
     def _static(self, name: str):
@@ -263,47 +241,13 @@ class _Handler(BaseHTTPRequestHandler):
     def do_POST(self):
         path = self.path.split("?", 1)[0]
         a = self.app
+        # Tarayıcı dışı/başka siteden form gönderimini engeller (CSRF): özel başlık zorunlu
         if self.headers.get("X-VCS") != "1":
             return self._err(403, "Geçersiz istek")
         try:
             body = self._body()
         except (ValueError, UnicodeDecodeError) as e:
             return self._err(400, str(e))
-        ip = self.client_address[0]
-
-        if path == "/api/login":
-            wait = a.sessions.locked(ip)
-            if wait:
-                return self._err(429, f"Çok fazla hatalı deneme. {int(wait) + 1} sn bekleyin.")
-            stored = a.store.get("password_hash")
-            if not stored:
-                return self._err(400, "Parola henüz belirlenmemiş")
-            if not auth.check_password(str(body.get("password", "")), stored):
-                a.sessions.failed(ip)
-                time.sleep(0.4)
-                return self._err(401, "Parola hatalı")
-            a.sessions.succeeded(ip)
-            tok = a.sessions.create()
-            return self._ok(headers={"Set-Cookie": f"vcs_session={tok}; HttpOnly; SameSite=Strict; Path=/; Max-Age={auth.SESSION_S}"})
-        if path == "/api/setup":
-            # Parola yoksa yalnızca bu bilgisayardan ilk parola belirlenebilir
-            if a.store.get("password_hash"):
-                return self._err(400, "Parola zaten belirlenmiş")
-            if not self._is_local():
-                return self._err(403, "İlk parola yalnızca bu bilgisayardan belirlenebilir")
-            pw = str(body.get("password", ""))
-            prob = auth.password_problem(pw)
-            if prob:
-                return self._err(400, prob)
-            a.store.update({"password_hash": auth.hash_password(pw)})
-            tok = a.sessions.create()
-            return self._ok(headers={"Set-Cookie": f"vcs_session={tok}; HttpOnly; SameSite=Strict; Path=/; Max-Age={auth.SESSION_S}"})
-        if path == "/api/logout":
-            a.sessions.drop(self._token())
-            return self._ok(headers={"Set-Cookie": "vcs_session=; HttpOnly; SameSite=Strict; Path=/; Max-Age=0"})
-
-        if not self._authed():
-            return self._err(401, "Bu işlem için giriş yapın")
 
         if path == "/api/asv":
             v = body.get("asv")
@@ -312,13 +256,14 @@ class _Handler(BaseHTTPRequestHandler):
             v = int(v)
             if v != a.store.get("asv"):
                 a.store.update({"asv": v})
-                a.engine.event("info", f"ASV = {v} ({'açık / teyitsiz' if v else 'kapalı'})")
+                a.engine.event("info", f"ASV = {v} ({'açık / teyitsiz' if v else 'kapalı'}) — {self.client_address[0]}")
             return self._ok({"asv": v})
         if path == "/api/write":
             en = bool(body.get("enabled"))
             if en != a.store.get("write_enabled"):
                 a.store.update({"write_enabled": en})
-                a.engine.event("warn" if en else "info", "PLC'ye yazma AÇIK" if en else "PLC'ye yazma kapalı")
+                a.engine.event("warn" if en else "info",
+                               ("PLC'ye yazma AÇIK" if en else "PLC'ye yazma kapalı") + f" — {self.client_address[0]}")
             return self._ok({"enabled": en})
         if path == "/api/config":
             try:
@@ -327,24 +272,10 @@ class _Handler(BaseHTTPRequestHandler):
                 return self._err(400, str(e))
             if patch:
                 a.store.update(patch)
-                a.engine.event("info", "Ayarlar güncellendi")
-            cfg = a.store.snapshot()
-            cfg.pop("password_hash", None)
-            return self._ok({"config": cfg})
+                a.engine.event("info", f"Ayarlar güncellendi — {self.client_address[0]}")
+            return self._ok({"config": a.store.snapshot()})
         if path == "/api/test":
             return self._ok(a.engine.test_connection())
-        if path == "/api/password":
-            if not auth.check_password(str(body.get("old", "")), a.store.get("password_hash") or ""):
-                return self._err(400, "Mevcut parola hatalı")
-            pw = str(body.get("new", ""))
-            prob = auth.password_problem(pw)
-            if prob:
-                return self._err(400, prob)
-            a.store.update({"password_hash": auth.hash_password(pw)})
-            a.sessions.drop_all()
-            tok = a.sessions.create()
-            a.engine.event("info", "Web parolası değiştirildi")
-            return self._ok(headers={"Set-Cookie": f"vcs_session={tok}; HttpOnly; SameSite=Strict; Path=/; Max-Age={auth.SESSION_S}"})
         if path == "/api/stats/reset":
             a.engine.reset_stats()
             return self._ok()

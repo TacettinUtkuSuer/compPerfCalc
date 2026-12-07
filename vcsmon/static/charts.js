@@ -11,7 +11,7 @@
       surface: g("--surface-1"), text: g("--text-primary"), text2: g("--text-secondary"), text3: g("--text-tertiary"),
       grid: g("--grid"), axis: g("--axis"), border: g("--border-strong"),
       "--series-1": g("--series-1"), "--series-2": g("--series-2"), "--series-3": g("--series-3"),
-      critical: g("--critical"), font: g("--font"),
+      critical: g("--critical"), serious: g("--serious"), good: g("--good"), font: g("--font"),
     };
     return css;
   }
@@ -40,13 +40,14 @@
   function setupCanvas(el, height) {
     el.innerHTML = "";
     const c = document.createElement("canvas");
-    c.style.height = height + "px";
+    if (height !== "fill") c.style.height = height + "px";
     const tip = document.createElement("div");
     tip.className = "tooltip";
     el.appendChild(c); el.appendChild(tip);
     return { c, tip };
   }
   function size(c, height) {
+    if (height === "fill") height = c.parentElement.clientHeight || 200;
     const w = c.clientWidth || c.parentElement.clientWidth || 300, dpr = DPR();
     if (c.width !== Math.round(w * dpr) || c.height !== Math.round(height * dpr)) {
       c.width = Math.round(w * dpr); c.height = Math.round(height * dpr);
@@ -71,6 +72,7 @@
       if (!this.el.offsetParent) return;
       const C = colors(), o = this.o;
       const { ctx, w, h } = size(this.c, o.height);
+      if (h < 40) return;
       ctx.clearRect(0, 0, w, h);
       const rows = this.rows || [], t0 = this.t0, t1 = this.t1;
       const pad = { l: 58, r: 14, t: 10, b: 24 };
@@ -155,6 +157,7 @@
       if (!this.el.offsetParent) return;
       const C = colors(), col = C[this.color];
       const { ctx, w, h } = size(this.c, this.o.height);
+      if (h < 60) return;
       ctx.clearRect(0, 0, w, h);
       let { xmin, xmax, ymin, ymax } = this.base;
       const pts = this.trail.concat(this.point ? [this.point] : []);
@@ -182,8 +185,14 @@
       for (const ln of this.map.lines) {
         ctx.beginPath(); ln.points.forEach(([x, y], i) => (i ? ctx.lineTo(X(x), Y(y)) : ctx.moveTo(X(x), Y(y)))); ctx.stroke();
       }
-      ctx.setLineDash([5, 4]); ctx.strokeStyle = C.text3; ctx.lineWidth = 1.5;
-      ctx.beginPath(); this.map.surge.forEach(([x, y], i) => (i ? ctx.lineTo(X(x), Y(y)) : ctx.moveTo(X(x), Y(y)))); ctx.stroke();
+      // güvenli / kontrol / pompaj hatları (Stage1_and_2_Lines.txt)
+      // (hat adları kart başlığındaki açıklamada)
+      const CTRL = [["safe", C.good, [2, 3]], ["check", C.serious, [5, 4]], ["surge", C.critical, [8, 4]]];
+      for (const [k, color, dash] of CTRL) {
+        const pts = this.map[k]; if (!pts) continue;
+        ctx.setLineDash(dash); ctx.strokeStyle = color; ctx.lineWidth = 1.75;
+        ctx.beginPath(); pts.forEach(([x, y], i) => (i ? ctx.lineTo(X(x), Y(y)) : ctx.moveTo(X(x), Y(y)))); ctx.stroke();
+      }
       ctx.setLineDash([]);
       // devir etiketleri (seçici: her ikinci eğri + son) — kırpma dışında çizilir
       ctx.restore(); ctx.save();

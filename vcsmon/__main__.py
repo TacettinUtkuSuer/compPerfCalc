@@ -1,7 +1,7 @@
 """VCS Monitor komut satırı.
 
   VCSMonitor.exe                 kurulum sihirbazı (çift tıklama)
-  VCSMonitor.exe install --port 8990 [--password P] [--sim]
+  VCSMonitor.exe install --port 8990 [--sim]
   VCSMonitor.exe uninstall [--purge]
   VCSMonitor.exe run [--port 8990] [--sim]     konsolda çalıştır (servissiz)
   VCSMonitor.exe service                       Windows servis girişi (SCM kullanır)
@@ -62,7 +62,6 @@ def main(argv=None) -> int:
     r.add_argument("--sim", action="store_true", help="PLC yerine simülasyon verisi")
     i = sub.add_parser("install", help="Windows servisi olarak kur / güncelle")
     i.add_argument("--port", type=int, default=None)
-    i.add_argument("--password")
     i.add_argument("--sim", action="store_true")
     u = sub.add_parser("uninstall", help="servisi kaldır")
     u.add_argument("--purge", action="store_true", help="ayarları ve günlükleri de sil")
@@ -80,12 +79,7 @@ def main(argv=None) -> int:
     if a.cmd == "install":
         from .config import DEFAULT_PORT, ConfigStore
         port = a.port or ConfigStore().get("web_port") or DEFAULT_PORT
-        if a.password:
-            from .auth import password_problem
-            prob = password_problem(a.password)
-            if prob:
-                p.error(prob)
-        return ws.install(port, a.password, a.sim)
+        return ws.install(port, a.sim)
     if a.cmd == "uninstall":
         if not ws.is_admin():
             return 0 if ws.relaunch_as_admin(["uninstall"] + (["--purge"] if a.purge else [])) else 2

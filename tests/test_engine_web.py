@@ -60,13 +60,8 @@ class Client:
 def test_web_flow(rt):
     r, base = rt
     c = Client(base)
-    st, d = c.req("/api/session")
-    assert d["has_password"] is False and d["local"] is True
-    assert c.req("/api/asv", {"asv": 0})[0] == 401
-    assert c.req("/api/setup", {"password": "123"})[0] == 400
-    assert c.req("/api/setup", {"password": "gizli123"}, header=False)[0] == 403  # CSRF başlığı
-    assert c.req("/api/setup", {"password": "gizli123"})[0] == 200
-    assert c.req("/api/setup", {"password": "baska123"})[0] == 400  # ikinci kez belirlenemez
+    assert c.req("/api/asv", {"asv": 0}, header=False)[0] == 403  # CSRF başlığı
+    assert c.req("/api/session")[0] == 404  # parola/oturum yok
     assert c.req("/api/asv", {"asv": 0}) == (200, {"asv": 0})
     assert r.store.get("asv") == 0
     assert c.req("/api/write", {"enabled": True})[1]["enabled"] is True
@@ -83,15 +78,15 @@ def test_web_flow(rt):
     # test düğmesi
     st, t = c.req("/api/test", {})
     assert t["ok"] is True and "GVL_VCS.Scope_RPM" in t["values"]
-    # yeni istemci parolasız değiştiremez, hatalı parola reddedilir
-    c2 = Client(base)
-    assert c2.req("/api/login", {"password": "yanlis"})[0] == 401
-    assert c2.req("/api/login", {"password": "gizli123"})[0] == 200
-    assert c2.req("/api/write", {"enabled": False})[0] == 200
+    # parola yok: başka bir istemci de doğrudan değiştirebilir
+    assert Client(base).req("/api/write", {"enabled": False}) [1]["enabled"] is False
+    # pompaj bölgesi yayınlanıyor
+    assert s["surge"]["1"]["zone"] in ("safe", "caution", "check", "surge", None)
     # statik dosyalar ve harita
     with urllib.request.urlopen(base + "/") as h:
         assert b"VCS Monitor" in h.read()
-    assert c.req("/api/map")[1]["1"]["lines"]
+    mp = c.req("/api/map")[1]
+    assert mp["1"]["lines"] and mp["1"]["surge"] and mp["2"]["safe"]
     with pytest.raises(urllib.error.HTTPError):
         urllib.request.urlopen(base + "/static/../config.py")
 

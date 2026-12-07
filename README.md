@@ -17,20 +17,20 @@ köşesinde ve Windows "Programlar ve Özellikler" listesinde görünür.
 1. Exe'ye çift tıklayın. Windows yönetici izni ister; servis kurmak için gereklidir.
 2. **Web portu** sorulur. İlk kurulumda öneri `8990`'dır, sonraki kurulumlarda
    mevcut port önerilir. Enter varsayılanı kabul eder.
-3. **Web yönetici parolası** belirlenir. ASV anahtarı, PLC'ye yazma ve ayarlar
-   bu parolayla korunur. İzleme parolasızdır.
-4. Kurulum şunları yapar:
+3. Kurulum şunları yapar:
    - `C:\Program Files\VCS Monitor\VCSMonitor.exe` dosyasını kopyalar.
    - `VCSMonitor` adında otomatik başlayan bir Windows servisi oluşturur. Servis çökerse kendini yeniden başlatır.
    - Güvenlik duvarında portu açar.
    - Tarayıcıyı açar.
-5. Aynı ağdaki diğer bilgisayarlar `http://<bu-pc-ip>:<port>` adresinden bağlanır.
+4. Aynı ağdaki diğer bilgisayarlar `http://<bu-pc-ip>:<port>` adresinden bağlanır.
 
-**Güncelleme:** yeni exe'yi çalıştırıp `[1] Güncelle` seçin. Port, parola ve
-ayarlar korunur.
+**Güncelleme:** yeni exe'yi çalıştırıp `[1] Güncelle` seçin. Port ve ayarlar korunur.
 **Kaldırma:** exe'yi çalıştırıp `[2] Kaldır` seçin ya da Windows "Programlar ve
 Özellikler" listesinden kaldırın.
-**Parolayı unutursanız:** exe'yi çalıştırın, `Güncelle` seçin ve yeni parola belirleyin.
+**Parola yoktur:** ağdaki herkes ASV anahtarını, PLC'ye yazmayı ve ayarları
+değiştirebilir. Her değişiklik, yapan bilgisayarın IP adresiyle **Olaylar**
+sayfasına yazılır. Erişimi kısıtlamak gerekirse Windows güvenlik duvarı
+kuralını yalnızca belirli IP'lere açın.
 
 Ayarlar ve günlükler `C:\ProgramData\VCS Monitor\` klasöründedir (`config.json`, `logs\vcsmon.log`).
 
@@ -91,13 +91,41 @@ Ayarlar ve günlükler `C:\ProgramData\VCS Monitor\` klasöründedir (`config.js
 
 | Sayfa | İçerik |
 |---|---|
-| **Panel** | ASV anahtarı, hesap durumu, PLC yazma anahtarı, iki kademenin ana değerleri, canlı kompresör haritaları (son 60 sn izi), PLC girdileri |
+| **Panel** | ASV anahtarı, hesap durumu, PLC yazma anahtarı, iki kademenin ana değerleri, pompaj bölgesi ve pompaja PR payı, canlı kompresör haritaları (son 60 sn izi, güvenli/kontrol/pompaj hatları), PLC girdileri. Ekrana sığar, kaydırma gerekmez. |
 | **Grafikler** | 1/5/10 dk zaman serileri (debi, PR, verim, devir, basınçlar, sıcaklıklar) |
 | **Performans** | ADS okuma/yazma, çözüm (takip/tam arama), çevrim süreleri (ortalama/p50/p99/en kötü), önerilen aralık |
-| **Ayarlar** | bağlantı, değişken eşleme, çevrim ayarları, parola, sürüm bilgisi |
+| **Ayarlar** | bağlantı kaynağı, değişken eşleme, çevrim ayarları, sürüm bilgisi |
 | **Olaylar** | bağlantı kopması, PLC durum değişimi, ayar değişiklikleri |
 
 Panel internete ihtiyaç duymaz. Tüm dosyalar exe'nin içindedir.
+
+### Bağlantı kaynağı (Ayarlar)
+
+| Kaynak | Girdiler | Çıktılar |
+|---|---|---|
+| **PLC (ADS)** | PLC'den okunur | PLC'ye yazılır (yazma açıksa) |
+| **Simülasyon → PLC** | sentetik (32000 rpm civarı) | ADS ile **gerçek PLC'ye** yazılır (yazma açıksa) |
+| **Simülasyon** | sentetik | hiçbir yere yazılmaz |
+
+**Simülasyon → PLC**, kompresör çalışmadan PLC tarafını denemek içindir: ADS
+rotası, çıktı değişkenleri ve PLC'deki işleme mantığı gerçek bağlantı üzerinden
+sınanır. Dikkat: bu modda PLC'ye yazılan değerler gerçek ölçüme dayanmaz.
+
+### Kontrol hatları ve pompaj bölgesi
+
+Kademe başına güvenli, kontrol ve pompaj hatları
+`vcsmon/data/Stage1_and_2_Lines.txt` dosyasından okunur. Panel çalışma
+noktasının bölgesini gösterir:
+
+| Gösterge | Anlamı |
+|---|---|
+| Güvenli bölge | nokta güvenli hattın sağında |
+| Güvenli hat aşıldı | güvenli ile kontrol hattı arasında |
+| Kontrol hattı aşıldı | kontrol ile pompaj hattı arasında |
+| Pompaj hattı aşıldı | pompaj hattının solunda / üstünde |
+
+**Pompaja PR payı** = (aynı debide pompaj hattı PR'ı − çalışma PR'ı) / çalışma PR'ı × 100.
+Hat dosyası değişirse aynı biçimde yeni dosya konup exe yeniden derlenir.
 
 ## Geliştirme
 
@@ -124,7 +152,8 @@ protokolünü pyads test sunucusuyla dener (Linux).
 | `ornekADSkod/` | Referans ADS örneği, değiştirilmez. |
 | `vcsmon/vcs_core.py` | `anaKod/VCS.py` kopyası. Tek fark isteğe bağlı `track` parametresidir. |
 | `vcsmon/estimator.py` | Takip modlu hızlı tahminci. |
-| `vcsmon/plc.py` | ADS (pyads) ve simülasyon kaynakları. |
+| `vcsmon/plc.py` | ADS (pyads), simülasyon ve simülasyon → PLC kaynakları. |
+| `vcsmon/mapdata.py`, `vcsmon/data/` | Harita devir eğrileri, kontrol hatları ve pompaj bölgesi hesabı. |
 | `vcsmon/engine.py` | Gerçek zamanlı çevrim, istatistik ve olaylar. |
 | `vcsmon/web.py`, `vcsmon/static/` | Web sunucusu (yalnızca standart kütüphane) ve arayüz. |
 | `vcsmon/winservice.py` | Windows servisi, kurulum sihirbazı, kaldırma. |

@@ -20,31 +20,37 @@
     PR_RANGE: "Basınç oranı ≤ 1", NUMERIC: "Sayısal hata", NO_RESULT: "Çözüm bulunamadı", TIME_BUDGET: "Süre sınırı aşıldı",
     "Unresolved branch": "Çözüm dalı bulunamadı",
   };
-  const REGION_TR = { 0: "harita içi", "-1": "sol (pompaj tarafı)", 1: "sağ (tıkanma tarafı)", "-2": "düşük devir", "-3": "yüksek devir", 99: "geçersiz" };
+  const REGION_TR = { 0: "harita içi", "-1": "sol", 1: "sağ", "-2": "düşük devir", "-3": "yüksek devir", 99: "geçersiz" };
   const QUALITY = {
     valid: ["good", "i-check", "Geçerli"], warning: ["warning", "i-alert", "Uyarı"], trend: ["serious", "i-trend", "Eğilim"],
     invalid: ["critical", "i-x", "Geçersiz"], offline: ["neutral", "i-plug", "Bağlantı yok"],
   };
+  const ZONE = {
+    safe: ["good", "i-check", "Güvenli bölge"], caution: ["warning", "i-alert", "Güvenli hat aşıldı"],
+    check: ["serious", "i-alert", "Kontrol hattı aşıldı"], surge: ["critical", "i-wave", "Pompaj hattı aşıldı"],
+  };
+  const MODE_HELP = {
+    ads: "Girdiler PLC'den okunur, sonuçlar PLC'ye yazılır (normal çalışma).",
+    simads: "Girdiler simülasyondan gelir, sonuçlar ADS ile gerçek PLC'ye yazılır. Kompresör çalışmadan PLC tarafını denemek için.",
+    sim: "PLC kullanılmaz; arayüzü denemek içindir.",
+  };
 
-  const S = { session: { authed: false }, cfg: null, meta: null, hist: [], idx: {}, map: null, st: null, info: null, win: 60, dirty: false };
+  const S = { cfg: null, meta: null, hist: [], idx: {}, map: null, st: null, info: null, win: 60, dirty: false };
 
   /* ------------------------------------------------------------------ ağ */
   async function api(path, body) {
     const opt = body === undefined ? {} : { method: "POST", headers: { "Content-Type": "application/json", "X-VCS": "1" }, body: JSON.stringify(body) };
-    const r = await fetch(path, Object.assign({ credentials: "same-origin" }, opt));
+    const r = await fetch(path, opt);
     let d = {};
     try { d = await r.json(); } catch (e) { /* boş */ }
-    if (!r.ok || d.ok === false) { const err = new Error(d.error || `HTTP ${r.status}`); err.status = r.status; throw err; }
+    if (!r.ok || d.ok === false) throw new Error(d.error || `HTTP ${r.status}`);
     return d;
   }
   function toast(msg, kind = "") {
     const t = document.createElement("div"); t.className = "toast " + kind; t.textContent = msg;
     $("#toasts").appendChild(t); setTimeout(() => t.remove(), kind === "err" ? 6000 : 3500);
   }
-  async function guarded(fn) {
-    if (!S.session.authed) { const ok = await login(); if (!ok) return; }
-    try { await fn(); } catch (e) { if (e.status === 401) { S.session.authed = false; renderSession(); toast("Oturum süresi doldu, yeniden giriş yapın", "err"); } else toast(e.message, "err"); }
-  }
+  async function act(fn) { try { await fn(); } catch (e) { toast(e.message, "err"); } }
 
   /* ------------------------------------------------------------------ tema & sekmeler */
   function applyThemeIcon() { $("#theme use").setAttribute("href", document.documentElement.dataset.theme === "light" ? "#i-moon" : "#i-sun"); }
@@ -61,65 +67,17 @@
   }
   $$(".tab").forEach((b) => (b.onclick = () => showView(b.dataset.view)));
 
-  /* ------------------------------------------------------------------ oturum */
-  let modalResolve = null;
-  function openModal(setup) {
-    $("#m-title").textContent = setup ? "Yönetici parolası belirleyin" : "Giriş";
-    $("#m-desc").textContent = setup ? "Henüz parola belirlenmemiş. ASV, PLC'ye yazma ve ayarlar bu parolayla korunacak." : "ASV, PLC'ye yazma ve ayarlar için yönetici parolası gerekir.";
-    $("#m-pw2-f").classList.toggle("hidden", !setup);
-    $("#m-ok").textContent = setup ? "Belirle" : "Giriş yap";
-    $("#m-err").textContent = ""; $("#m-pw").value = ""; $("#m-pw2").value = "";
-    $("#modal").classList.remove("hidden"); $("#modal").dataset.setup = setup ? "1" : "";
-    setTimeout(() => $("#m-pw").focus(), 30);
-    return new Promise((res) => (modalResolve = res));
-  }
-  function closeModal(v) { $("#modal").classList.add("hidden"); if (modalResolve) modalResolve(v); modalResolve = null; }
-  $("#m-cancel").onclick = () => closeModal(false);
-  $("#modal").addEventListener("mousedown", (e) => { if (e.target.id === "modal") closeModal(false); });
-  document.addEventListener("keydown", (e) => { if (e.key === "Escape" && !$("#modal").classList.contains("hidden")) closeModal(false); });
-  $("#login-form").onsubmit = async (e) => {
-    e.preventDefault();
-    const setup = $("#modal").dataset.setup === "1", pw = $("#m-pw").value;
-    if (setup && pw !== $("#m-pw2").value) { $("#m-err").textContent = "Parolalar aynı değil"; return; }
-    $("#m-ok").disabled = true;
-    try { await api(setup ? "/api/setup" : "/api/login", { password: pw }); S.session.authed = true; S.session.has_password = true; renderSession(); closeModal(true); toast("Giriş yapıldı", "ok"); }
-    catch (err) { $("#m-err").textContent = err.message; }
-    finally { $("#m-ok").disabled = false; }
-  };
-  async function login() {
-    if (!S.session.has_password) {
-      if (!S.session.local) { toast("Önce bu sunucunun kurulu olduğu bilgisayardan parola belirlenmeli", "err"); return false; }
-      return openModal(true);
-    }
-    return openModal(false);
-  }
-  $("#login-btn").onclick = async () => {
-    if (S.session.authed) { await api("/api/logout", {}).catch(() => {}); S.session.authed = false; renderSession(); toast("Çıkış yapıldı"); }
-    else login();
-  };
-  $("#set-login").onclick = (e) => { e.preventDefault(); login(); };
-  function renderSession() {
-    const a = S.session.authed;
-    $("#login-btn span").textContent = a ? "Çıkış" : "Giriş";
-    $("#login-btn use").setAttribute("href", a ? "#i-out" : "#i-user");
-    $("#asv-lock").classList.toggle("hidden", a); $("#write-lock").classList.toggle("hidden", a);
-    $("#asv").classList.toggle("locked", !a);
-    $("#set-locked").classList.toggle("hidden", a);
-    $$("#view-settings input, #view-settings select, #view-settings .seg button, #view-settings .tgl, #save, #revert, #test-btn, #pw-btn, #pf-apply, #pf-reset")
-      .forEach((el) => (el.disabled = !a));
-  }
-
   /* ------------------------------------------------------------------ ASV & yazma */
-  $("#asv").onclick = () => guarded(async () => {
-    const v = S.st && S.st.asv ? 0 : 1;
-    const r = await api("/api/asv", { asv: v }); if (S.st) S.st.asv = r.asv; renderAsv(r.asv);
+  $("#asv").onclick = () => act(async () => {
+    const r = await api("/api/asv", { asv: S.st && S.st.asv ? 0 : 1 });
+    if (S.st) S.st.asv = r.asv; renderAsv(r.asv);
   });
   function renderAsv(v) {
     const sw = $("#asv"); sw.classList.toggle("on", !!v); sw.setAttribute("aria-checked", v ? "true" : "false");
-    $("#asv-title").textContent = v ? "ASV = 1 · Açık / teyitsiz" : "ASV = 0 · Kapalı (teyitli)";
-    $("#asv-desc").textContent = v ? "Sonuçlar yalnızca eğilim takibi içindir" : "Tam hesap; harita noktaları geçerli sayılabilir";
+    $("#asv-title").textContent = v ? "ASV = 1 · Açık / teyitsiz" : "ASV = 0 · Kapalı";
+    $("#asv-desc").textContent = v ? "Sonuçlar yalnızca eğilim takibi içindir" : "Kapalı teyitli; tam hesap";
   }
-  $("#write-tgl").onclick = () => guarded(async () => {
+  $("#write-tgl").onclick = () => act(async () => {
     const en = !(S.st && S.st.write.enabled);
     if (en && !confirm("PLC'ye yazma açılsın mı?\n\nHesaplanan değerler, Ayarlar sayfasındaki çıktı değişkenlerine her çevrimde yazılacak.")) return;
     const r = await api("/api/write", { enabled: en }); if (S.st) S.st.write.enabled = r.enabled; renderWrite(S.st);
@@ -129,9 +87,10 @@
     $("#write-tgl").classList.toggle("on", on); $("#write-tgl").setAttribute("aria-checked", on ? "true" : "false");
     let title = on ? "Açık" : "Kapalı", desc = "Hesaplanan değerler PLC'ye yazılmıyor", dot = "";
     if (on) {
-      if (w.error) { title = "Hata"; desc = w.error; dot = "critical"; }
+      if (st.conn.mode === "sim") { title = "Açık · simülasyon"; desc = "Simülasyon modunda PLC'ye yazılmaz"; dot = "warning"; }
+      else if (w.error) { title = "Hata"; desc = w.error; dot = "critical"; }
       else if (st.asv && !w.when_asv) { title = "Açık · beklemede"; desc = "ASV açıkken yazma kapalı (Ayarlar)"; dot = "warning"; }
-      else if (w.active) { title = "Açık · yazılıyor"; desc = `${st.stats.hz ? fmt(st.stats.hz, 0) + " Hz" : ""} — her çevrimde tek ADS isteği`; dot = "good pulse"; }
+      else if (w.active) { title = "Açık · yazılıyor"; desc = `${st.stats.hz ? fmt(st.stats.hz, 0) + " Hz · " : ""}her çevrimde tek ADS isteği`; dot = "good pulse"; }
       else { desc = "Bağlantı bekleniyor"; dot = "warning"; }
     }
     $("#write-title").textContent = title; $("#write-desc").textContent = desc;
@@ -140,28 +99,32 @@
 
   /* ------------------------------------------------------------------ canlı durum */
   function setVal(el, v) {
-    const d = +el.dataset.d || 0;
-    const unit = el.querySelector("small");
+    const d = +el.dataset.d || 0, unit = el.querySelector("small");
     let txt;
     if (el.dataset.pct) txt = v == null ? "—" : fmt(v * 100, 1) + " %";
-    else txt = (el.dataset.sign && v > 0 ? "+" : "") + fmt(v, d) + (el.dataset.u ? " " + el.dataset.u : "");
-    if (unit) { el.firstChild.nodeValue = txt; } else el.textContent = txt;
+    else txt = (el.dataset.sign && v > 0 ? "+" : "") + fmt(v, d) + (el.dataset.u && v != null ? " " + el.dataset.u : "");
+    if (unit) el.firstChild.nodeValue = txt; else el.textContent = txt;
+  }
+  function zoneHtml(z) {
+    if (!z) return "";
+    const m = ZONE[z.zone] || ["neutral", "i-info", "Hat aralığı dışı"];
+    return `<span class="zone ${m[0]}"><svg><use href="#${m[1]}"/></svg>${m[2]}</span>`;
   }
   function render(st) {
     S.st = st;
     $("#ver").textContent = "v" + st.version;
-    // bağlantı rozeti
     const c = st.conn, pc = $("#pill-conn");
     let cdot = "critical", ctext = "Bağlantı yok";
-    if (c.connected && c.plc_state === "RUN") { cdot = "good"; ctext = c.mode === "sim" ? "Simülasyon" : "PLC · " + c.target; }
-    else if (c.connected) { cdot = "warning"; ctext = "PLC " + (c.plc_state || "?"); }
+    if (c.connected && c.plc_state === "RUN") {
+      cdot = "good"; ctext = c.mode === "sim" ? "Simülasyon" : c.mode === "simads" ? "Simülasyon → PLC " + c.target : "PLC · " + c.target;
+    } else if (c.connected) { cdot = "warning"; ctext = "PLC " + (c.plc_state || "?"); }
     pc.querySelector(".dot").className = "dot " + cdot; pc.lastElementChild.textContent = ctext; pc.title = c.error || c.target;
     renderAsv(st.asv); renderWrite(st);
     // durum
     const q = QUALITY[st.quality] || QUALITY.offline, r = st.result;
-    const b = $("#st-badge"); b.className = "badge " + q[0];
     let label = q[2];
     if (st.quality === "offline") label = !c.connected ? "Bağlantı yok" : c.plc_state !== "RUN" ? "PLC çalışmıyor" : "Hesap bekleniyor";
+    const b = $("#st-badge"); b.className = "badge " + q[0];
     b.innerHTML = `<svg><use href="#${q[1]}"/></svg><span>${esc(label)}</span>`;
     let reason = "";
     if (st.quality === "offline") reason = c.error || "";
@@ -169,28 +132,29 @@
     $("#st-reason").textContent = reason;
     const MODE = { TRACK: "Takip", FULL: "Tam arama", ASV: "ASV açık" };
     $("#st-mode").textContent = r ? `${MODE[r.Solve_Mode] || r.Solve_Mode} · ${fmt(r.Solve_ms, 1)} ms` : "";
-    const age = st.inputs ? "şimdi" : "—";
+    $("#st-codes").innerHTML = r ? r.Status.split("|").filter((x) => x !== "OK").map((k) => `<span class="code">${esc(STATUS_TR[k] || k)}</span>`).join("") : "";
     $("#st-kv").innerHTML = r ? [["Çözüm sayısı", fmt(r.Root_Count, 0)], ["Yatak payı (bleed)", fmt(r.Bleed_pct, 2) + " %"],
-      ["Emiş kızgınlığı", fmt(r.SH_suc_K, 1) + " K"], ["Son hesap", r.Current ? age : `${fmt((r.Display_Age_ms || 0) / 1000, 1)} sn önce`]]
+      ["Emiş kızgınlığı", fmt(r.SH_suc_K, 1) + " K"], ["Son hesap", r.Current ? "şimdi" : `${fmt((r.Display_Age_ms || 0) / 1000, 1)} sn önce`]]
       .map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join("") : "";
-    $("#st-codes").innerHTML = r ? r.Status.split("|").filter((x) => x !== "OK").map((k) => `<span class="code" title="${esc(STATUS_TR[k] || k)}">${esc(STATUS_TR[k] || k)}</span>`).join("") : "";
     // değerler
     const stale = !r || !r.Current;
     $$("[data-k]").forEach((el) => setVal(el, r ? r[el.dataset.k] : null));
-    $("#stage1").classList.toggle("stale", stale); $("#stage2").classList.toggle("stale", stale);
     for (const i of [1, 2]) {
+      $("#stage" + i).classList.toggle("stale", stale);
       const g = r ? r["Region_" + i] : null;
-      $("#reg" + i).textContent = g == null ? "" : `Bölge ${g} · ${REGION_TR[g] || ""}`;
+      $("#reg" + i).textContent = g == null ? "—" : `${g} · ${REGION_TR[g] || ""}`;
+      const z = st.surge && st.surge[i];
+      $("#zone" + i).innerHTML = zoneHtml(z);
+      $("#margin" + i).textContent = z && z.margin_pct != null ? fmt(z.margin_pct, 1) + " %" : "—";
     }
     // girdiler
     const ins = st.inputs || {};
     if (S.meta) S.meta.inputs.forEach((m) => {
-      const el = $(`#in-${m.key} .val`); if (!el) return;
+      const el = $("#in-" + m.key); if (!el) return;
       el.firstChild.nodeValue = fmt(ins[m.key], m.key === "RPM" ? 0 : m.unit === "°C" ? 2 : 4);
     });
-    $("#frozen").textContent = st.frozen_s >= 3 ? `· değerler ${fmt(st.frozen_s, 0)} sn'dir değişmiyor` : "";
-    $("#mini-perf").innerHTML = st.stats.hz ? `${fmt(st.stats.hz, 0)}<small>Hz</small> · ${fmt(st.stats.solve.p50, 1)}<small>ms</small>` : "—";
-    // geçmiş
+    $("#frozen").textContent = st.frozen_s >= 3 ? `${fmt(st.frozen_s, 0)} sn'dir değişmiyor` : c.mode !== "ads" ? "simülasyon" : "";
+    $("#mini-perf").textContent = st.stats.hz ? `${fmt(st.stats.hz, 0)} Hz · ${fmt(st.stats.solve.p50, 1)} ms` : "—";
     if (st.hist && (!S.hist.length || st.hist[0] > S.hist[S.hist.length - 1][0])) {
       S.hist.push(st.hist);
       if (S.hist.length > 6000) S.hist.splice(0, S.hist.length - 6000);
@@ -202,33 +166,32 @@
   /* ------------------------------------------------------------------ çizim */
   let maps = [], tcharts = [], perfChart = null, drawPending = false;
   function scheduleDraw() { if (!drawPending) { drawPending = true; requestAnimationFrame(() => { drawPending = false; redrawAll(); }); } }
+  function sliceFrom(t0) { let lo = 0; while (lo < S.hist.length && S.hist[lo][0] < t0) lo++; return S.hist.slice(lo); }
   function redrawAll() {
-    const view = ($(".view.active") || {}).id;
-    const now = Date.now();
+    const view = ($(".view.active") || {}).id, now = Date.now(), I = S.idx;
     if (view === "view-panel") {
-      const t0 = now - 60000, I = S.idx;
-      const recent = S.hist.filter((r) => r[0] >= t0);
+      const recent = sliceFrom(now - 60000);
       $$("canvas[data-spark]").forEach((cv) => spark(cv, recent.map((r) => r[I[cv.dataset.spark]]), cv.dataset.spark.endsWith("1") ? "--series-1" : "--series-2"));
       const r = S.st && S.st.result, valid = S.st && ["valid", "warning", "trend"].includes(S.st.quality);
       maps.forEach((m, k) => {
         const i = k + 1, mx = I["Mdot_Corr_" + i], pr = I["PR_TT_" + i];
         const trail = recent.filter((x) => x[mx] != null).map((x) => [x[mx], x[pr]]);
-        const pt = r && r["Mdot_Corr_" + i] != null && r.Current !== null ? [r["Mdot_Corr_" + i], r["PR_TT_" + i]] : null;
-        const info = r ? `<div class="r">Harita debisi<b>${fmt(r["Mdot_Corr_" + i], 4)} kg/s</b></div><div class="r">PR (TT)<b>${fmt(r["PR_TT_" + i], 4)}</b></div><div class="r">Düz. devir<b>${fmt(r["RPM_Corr_" + i], 0)} rpm</b></div><div class="r">Verim<b>${fmt(r["Eta_" + i] * 100, 1)} %</b></div>` : "";
+        const pt = r && r["Mdot_Corr_" + i] != null ? [r["Mdot_Corr_" + i], r["PR_TT_" + i]] : null;
+        const z = S.st && S.st.surge && S.st.surge[i];
+        const info = r ? `<div class="r">Harita debisi<b>${fmt(r["Mdot_Corr_" + i], 4)} kg/s</b></div><div class="r">PR (TT)<b>${fmt(r["PR_TT_" + i], 4)}</b></div>` +
+          `<div class="r">Düz. devir<b>${fmt(r["RPM_Corr_" + i], 0)} rpm</b></div><div class="r">Verim<b>${fmt(r["Eta_" + i] * 100, 1)} %</b></div>` +
+          (z && z.margin_pct != null ? `<div class="r">Pompaja PR payı<b>${fmt(z.margin_pct, 1)} %</b></div>` : "") : "";
         m.set(pt, trail, !!(valid && r && r.Current), info);
       });
     } else if (view === "view-charts") {
-      const t0 = now - S.win * 1000; let lo = 0;
-      while (lo < S.hist.length && S.hist[lo][0] < t0) lo++;
-      const rows = S.hist.slice(lo);
-      tcharts.forEach((c) => c.set(rows, S.idx, t0, now));
+      const t0 = now - S.win * 1000, rows = sliceFrom(t0);
+      tcharts.forEach((c) => c.set(rows, I, t0, now));
     } else if (view === "view-perf") {
       renderPerf();
-      const t0 = now - 300000; let lo = 0;
-      while (lo < S.hist.length && S.hist[lo][0] < t0) lo++;
-      if (perfChart) perfChart.set(S.hist.slice(lo), S.idx, t0, now);
+      if (perfChart) perfChart.set(sliceFrom(now - 300000), I, now - 300000, now);
     }
   }
+  window.addEventListener("resize", scheduleDraw);
   function buildCharts() {
     const box = $("#charts"); box.innerHTML = "";
     const defs = [
@@ -244,9 +207,9 @@
     tcharts = defs.map(([title, unit, d, series]) => {
       const card = document.createElement("div"); card.className = "card";
       const legend = series.length > 1 ? `<span class="right legend">${series.map(([, l, c]) => `<span><i style="background:var(${c})"></i>${l}</span>`).join("")}</span>` : "";
-      card.innerHTML = `<h3>${title}${unit ? ` <span class="muted" style="text-transform:none;letter-spacing:0">[${unit}]</span>` : ""}${legend}</h3><div class="chart"></div>`;
+      card.innerHTML = `<h3>${title}${unit ? ` <span class="muted" style="text-transform:none;letter-spacing:0">[${unit}]</span>` : ""}${legend}</h3><div class="chart fill"></div>`;
       box.appendChild(card);
-      return new TimeChart(card.querySelector(".chart"), { unit, digits: d, series: series.map(([key, label, color]) => ({ key, label, color })) });
+      return new TimeChart(card.querySelector(".chart"), { height: "fill", unit, digits: d, series: series.map(([key, label, color]) => ({ key, label, color })) });
     });
     perfChart = new TimeChart($("#perf-chart"), { unit: "ms", digits: 2, height: 200, zero: true, series: [{ key: "solve_ms", label: "Çözüm süresi", color: "--series-1" }] });
   }
@@ -265,17 +228,16 @@
     $("#pf-cur").textContent = `şu an ${st.min_interval_ms} ms`;
     const rows = [["ADS okuma", s.read], ["Çözüm (tümü)", s.solve], ["· takip", s.track], ["· tam arama", s.full], ["ADS yazma", s.write], ["Toplam iş", s.work], ["Çevrim aralığı", s.period]];
     $("#pf-table").innerHTML = rows.map(([n, w]) => `<tr><td>${n}</td><td class="r">${fmt(w.mean, 2)}</td><td class="r">${fmt(w.p50, 2)}</td><td class="r">${fmt(w.p99, 2)}</td><td class="r">${fmt(w.max, 2)}</td><td class="r muted">${w.n}</td></tr>`).join("");
-    const since = new Date(s.since).toLocaleString("tr-TR");
     const kv = [["Toplam çevrim", fmt(s.cycles, 0)], ["Takip / tam arama", `${fmt(s.n_track, 0)} / ${fmt(s.n_full, 0)}`], ["PLC yazma", fmt(s.writes, 0)],
-      ["Hata", fmt(s.errors, 0)], ["Yeniden bağlanma", fmt(s.reconnects, 0)], ["Çalışma süresi", dur(st.uptime_s)], ["İstatistik başlangıcı", since]];
+      ["Hata", fmt(s.errors, 0)], ["Yeniden bağlanma", fmt(s.reconnects, 0)], ["Çalışma süresi", dur(st.uptime_s)], ["İstatistik başlangıcı", new Date(s.since).toLocaleString("tr-TR")]];
     $("#pf-counts").innerHTML = kv.map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join("");
   }
   function dur(s) { const d = Math.floor(s / 86400), h = Math.floor((s % 86400) / 3600), m = Math.floor((s % 3600) / 60); return (d ? d + " g " : "") + h + " sa " + m + " dk"; }
-  $("#pf-apply").onclick = () => guarded(async () => {
+  $("#pf-apply").onclick = () => act(async () => {
     const v = S.st && S.st.stats.recommended_interval_ms; if (!v) return;
     await api("/api/config", { cycle: { min_interval_ms: v } }); await loadConfig(); toast(`Minimum çevrim aralığı ${v} ms yapıldı`, "ok");
   });
-  $("#pf-reset").onclick = () => guarded(async () => { await api("/api/stats/reset", {}); toast("İstatistikler sıfırlandı", "ok"); });
+  $("#pf-reset").onclick = () => act(async () => { await api("/api/stats/reset", {}); toast("İstatistikler sıfırlandı", "ok"); });
 
   /* ------------------------------------------------------------------ olaylar */
   let lastEv = -1;
@@ -287,9 +249,13 @@
   }
 
   /* ------------------------------------------------------------------ ayarlar */
+  function setMode(v) {
+    $$("#c-mode button").forEach((b) => b.classList.toggle("active", b.dataset.v === v));
+    $("#c-mode-help").textContent = MODE_HELP[v] || "";
+  }
   function fillSettings() {
     const c = S.cfg, m = S.meta;
-    $$("#c-mode button").forEach((b) => b.classList.toggle("active", b.dataset.v === c.connection.mode));
+    setMode(c.connection.mode);
     $("#c-net").value = c.connection.ams_net_id; $("#c-port").value = c.connection.ams_port; $("#c-ip").value = c.connection.ip || "";
     $("#in-table").innerHTML = m.inputs.map((x) => `<tr><td>${x.label}</td><td class="muted">${x.unit}</td><td><input type="text" class="mono" data-in="${x.key}" value="${esc(c.inputs[x.key])}"></td></tr>`).join("");
     let html = "", grp = "";
@@ -304,9 +270,9 @@
     const cy = c.cycle;
     $("#s-min").value = cy.min_interval_ms; $("#s-budget").value = cy.budget_ms; $("#s-full").value = cy.full_search_ms;
     $("#s-filter").value = cy.filter; $("#s-frozen").value = cy.frozen_s; $("#s-push").value = c.ui.push_hz;
-    // girdi kutucukları
-    $("#inputs").innerHTML = m.inputs.map((x) => `<div class="tile" id="in-${x.key}"><div class="lbl">${x.label}</div><div class="val">—<small>${x.unit}</small></div><div class="nm" title="${esc(c.inputs[x.key])}">${esc(c.inputs[x.key])}</div></div>`).join("");
-    S.dirty = false; renderDirty(); renderSession();
+    // paneldeki girdi listesi
+    $("#inputs").innerHTML = m.inputs.map((x) => `<dt>${x.label}</dt><dd><span id="in-${x.key}">—<small>${x.unit}</small></span></dd><div class="nm" title="${esc(c.inputs[x.key])}">${esc(c.inputs[x.key])}</div>`).join("");
+    S.dirty = false; renderDirty();
   }
   function collect() {
     const ins = {}, outs = {};
@@ -321,17 +287,17 @@
     };
   }
   function markDirty() { S.dirty = true; renderDirty(); }
-  function renderDirty() { $("#save-state").textContent = "Kaydedilmemiş değişiklikler var"; $("#savebar").classList.toggle("hidden", !S.dirty); }
-  $("#view-settings").addEventListener("input", (e) => { if (e.target.matches("[data-in],[data-out],#c-net,#c-port,#c-ip,#s-min,#s-budget,#s-full,#s-frozen,#s-push")) markDirty(); });
-  $("#view-settings").addEventListener("change", (e) => { if (e.target.matches("#s-filter")) markDirty(); });
-  $$("#c-mode button").forEach((b) => (b.onclick = () => { $$("#c-mode button").forEach((x) => x.classList.toggle("active", x === b)); markDirty(); }));
+  function renderDirty() { $("#savebar").classList.toggle("hidden", !S.dirty); }
+  $("#view-settings").addEventListener("input", (e) => { if (e.target.matches("input")) markDirty(); });
+  $("#view-settings").addEventListener("change", (e) => { if (e.target.matches("select")) markDirty(); });
+  $$("#c-mode button").forEach((b) => (b.onclick = () => { setMode(b.dataset.v); markDirty(); }));
   ["#s-wasv", "#s-upd"].forEach((id) => ($(id).onclick = () => { $(id).classList.toggle("on"); markDirty(); }));
   $("#revert").onclick = () => fillSettings();
-  $("#save").onclick = () => guarded(async () => {
+  $("#save").onclick = () => act(async () => {
     const d = await api("/api/config", collect()); S.cfg = d.config; fillSettings(); toast("Ayarlar kaydedildi ve uygulandı", "ok");
   });
   window.addEventListener("beforeunload", (e) => { if (S.dirty) { e.preventDefault(); e.returnValue = ""; } });
-  $("#test-btn").onclick = () => guarded(async () => {
+  $("#test-btn").onclick = () => act(async () => {
     if (S.dirty) { toast("Önce değişiklikleri kaydedin", "err"); return; }
     const out = $("#test-out"); out.classList.remove("hidden"); out.innerHTML = `<span class="muted">Test ediliyor…</span>`;
     const r = await api("/api/test", {});
@@ -342,17 +308,12 @@
     const rows = Object.entries(r.symbols).map(([n, s]) => `<tr><td class="mono">${esc(n)}</td><td>${s.ok ? `<span style="color:var(--good)">✓</span> ${esc(s.type)}` : `<span style="color:var(--critical)">✗ ${esc(s.error)}</span>`}</td><td class="r num">${n in vals ? fmt(vals[n], 4) : ""}</td></tr>`).join("");
     out.innerHTML = head + `<table class="mt"><thead><tr><th>Sembol</th><th>Tip</th><th class="r">Okunan değer</th></tr></thead><tbody>${rows}</tbody></table>` + (vals._error ? `<div class="err-text">${esc(vals._error)}</div>` : "");
   });
-  $("#pw-btn").onclick = () => guarded(async () => {
-    await api("/api/password", { old: $("#pw-old").value, new: $("#pw-new").value });
-    $("#pw-old").value = $("#pw-new").value = ""; toast("Parola değiştirildi", "ok");
-  });
 
   /* ------------------------------------------------------------------ başlangıç */
   async function loadConfig() { const d = await api("/api/config"); S.cfg = d.config; S.meta = { inputs: d.inputs, outputs: d.outputs }; fillSettings(); }
   async function loadInfo() {
     const i = await api("/api/info"); S.info = i;
     $("#ver").textContent = "v" + i.version; document.title = `VCS Monitor v${i.version}`;
-    $("#foot").textContent = `VCS Monitor v${i.version}`;
     const u = $("#upd"); if (i.update_available) { u.classList.remove("hidden"); u.textContent = `Yeni sürüm v${i.latest}`; u.href = i.latest_url; }
     const kv = [["Sürüm", "v" + i.version], ["Son yayınlanan sürüm", i.latest ? "v" + i.latest : "bilinmiyor (internet yok olabilir)"],
       ["Ayar ve günlük klasörü", `<span class="mono">${esc(i.data_dir)}</span>`],
@@ -365,15 +326,15 @@
     es.onerror = () => { const pc = $("#pill-conn"); pc.querySelector(".dot").className = "dot critical"; pc.lastElementChild.textContent = "Sunucuya ulaşılamıyor"; };
   }
   async function init() {
-    S.session = await api("/api/session");
     await Promise.all([loadInfo(), loadConfig()]);
     const [h, mp] = await Promise.all([api("/api/history"), api("/api/map")]);
     h.fields.forEach((f, i) => (S.idx[f] = i)); S.hist = h.rows; S.map = mp;
-    maps = [new MapChart($("#map1"), mp["1"], "--series-1"), new MapChart($("#map2"), mp["2"], "--series-2")];
-    buildCharts(); renderSession();
-    const v = location.hash.slice(1); if (["panel", "charts", "perf", "settings", "events"].includes(v)) showView(v);
+    $$(".maplegend").forEach((el, k) => (el.innerHTML = `<span><i class="pt" style="background:var(--series-${k + 1})"></i>Nokta</span><span><i class="l-safe"></i>Güvenli</span><span><i class="l-check"></i>Kontrol</span><span><i class="l-surge"></i>Pompaj</span>`));
+    maps = [new MapChart($("#map1"), mp["1"], "--series-1", { height: "fill" }), new MapChart($("#map2"), mp["2"], "--series-2", { height: "fill" })];
+    buildCharts();
+    const fromHash = () => { const v = location.hash.slice(1); if (["panel", "charts", "perf", "settings", "events"].includes(v)) showView(v); };
+    window.addEventListener("hashchange", fromHash); fromHash();
     connectStream();
-    if (!S.session.has_password && S.session.local) login();
     setInterval(() => loadInfo().catch(() => {}), 10 * 60 * 1000);
   }
   init().catch((e) => toast("Başlatılamadı: " + e.message, "err"));

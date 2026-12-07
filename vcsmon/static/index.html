@@ -16,12 +16,10 @@
   <symbol id="i-trend" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" d="m3 17 6-6 4 4 8-8m0 0h-5m5 0v5"/></symbol>
   <symbol id="i-plug" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" d="M9 2v6m6-6v6M6 8h12v4a6 6 0 0 1-12 0zm6 10v4"/></symbol>
   <symbol id="i-info" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" d="M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zm0 8v5m0-8h.01"/></symbol>
-  <symbol id="i-lock" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" d="M6 11h12v10H6zM8.5 11V7.5a3.5 3.5 0 0 1 7 0V11"/></symbol>
-  <symbol id="i-user" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" d="M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zm-7 9a7 7 0 0 1 14 0"/></symbol>
-  <symbol id="i-out" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" d="M15 4h4v16h-4M10 8l-4 4 4 4m-4-4h11"/></symbol>
   <symbol id="i-sun" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" d="M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8zm0-6v2m0 16v2M4.9 4.9l1.4 1.4m11.4 11.4 1.4 1.4M2 12h2m16 0h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></symbol>
   <symbol id="i-moon" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round" d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/></symbol>
   <symbol id="i-play" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round" d="M7 4v16l13-8z"/></symbol>
+  <symbol id="i-wave" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" d="M2 12c2.5-5 5-5 7.5 0s5 5 7.5 0 3.5-3 5-2"/></symbol>
 </svg>
 
 <header class="topbar">
@@ -42,13 +40,12 @@
   <span class="pill" id="pill-conn" title="PLC bağlantısı"><span class="dot"></span><span>Bağlanıyor…</span></span>
   <span class="pill" id="pill-write" title="PLC'ye yazma"><span class="dot"></span><span>Yazma</span></span>
   <button class="iconbtn" id="theme" title="Tema"><svg><use href="#i-sun"/></svg></button>
-  <button class="btn" id="login-btn"><svg><use href="#i-user"/></svg><span>Giriş</span></button>
 </header>
 
 <main>
   <!-- ============================================================ PANEL -->
-  <section class="view active" id="view-panel">
-    <div class="grid g3">
+  <section class="view active fit" id="view-panel">
+    <aside class="side">
       <div class="card">
         <h3>ASV — Anti-surge vanası</h3>
         <div class="asv-wrap">
@@ -57,17 +54,13 @@
             <span class="l0">KAPALI<small>0</small></span>
             <span class="l1">AÇIK<small>1</small></span>
           </button>
-          <div class="asv-text">
-            <b id="asv-title">—</b>
-            <span class="muted tiny" id="asv-desc">0 = kapalı teyitli, 1 = açık veya teyitsiz</span>
-            <div class="lockhint" id="asv-lock"><svg><use href="#i-lock"/></svg>Değiştirmek için giriş yapın</div>
-          </div>
+          <div class="asv-text"><b id="asv-title">—</b><span class="muted tiny" id="asv-desc"></span></div>
         </div>
       </div>
       <div class="card">
         <h3>Hesap durumu <span class="right muted tiny num" id="st-mode"></span></h3>
-        <div class="status"><span class="badge neutral" id="st-badge"><svg><use href="#i-plug"/></svg><span>Bekleniyor</span></span>
-          <span class="muted tiny" id="st-reason"></span></div>
+        <div class="status"><span class="badge neutral" id="st-badge"><svg><use href="#i-plug"/></svg><span>Bekleniyor</span></span></div>
+        <div class="muted tiny" id="st-reason" style="margin-top:8px"></div>
         <div class="codes" id="st-codes"></div>
         <dl class="kv" id="st-kv"></dl>
       </div>
@@ -75,76 +68,77 @@
         <h3>PLC'ye yazma</h3>
         <div class="row">
           <button class="tgl big" id="write-tgl" role="switch" aria-label="PLC'ye yazma"></button>
-          <div>
-            <b id="write-title">Kapalı</b>
-            <div class="muted tiny" id="write-desc">Hesaplanan değerler PLC'ye yazılmıyor</div>
+          <div style="min-width:0"><b id="write-title">Kapalı</b><div class="muted tiny" id="write-desc"></div></div>
+        </div>
+      </div>
+      <div class="card">
+        <h3>PLC girdileri <span class="right muted tiny" id="frozen"></span></h3>
+        <dl class="kv big" id="inputs"></dl>
+      </div>
+      <div class="card">
+        <h3>Diğer sonuçlar</h3>
+        <dl class="kv big">
+          <dt>Yatak debisi</dt><dd data-k="Mdot_Bearing" data-d="4" data-u="kg/s">—</dd>
+          <dt>Tahmini basma sıc.</dt><dd data-k="T_dis_pred_C" data-d="2" data-u="°C">—</dd>
+          <dt>Basma sıc. hatası</dt><dd data-k="Delta_T_dis_K" data-d="2" data-u="K" data-sign="1">—</dd>
+          <dt>Çevrim / çözüm</dt><dd id="mini-perf">—</dd>
+        </dl>
+      </div>
+    </aside>
+
+    <div class="mainarea">
+      <div class="grid g2">
+        <div class="card stage" style="--c: var(--series-1)" id="stage1">
+          <h3><span class="sw"></span>Kademe 1 <span class="right zone" id="zone1"></span></h3>
+          <div class="metrics">
+            <div class="metric"><div class="lbl">Harita debisi</div><div class="val" data-k="Mdot_Corr_1" data-d="4">—<small>kg/s</small></div><canvas data-spark="Mdot_Corr_1"></canvas></div>
+            <div class="metric"><div class="lbl">Basınç oranı (TT)</div><div class="val" data-k="PR_TT_1" data-d="4">—</div><canvas data-spark="PR_TT_1"></canvas></div>
+            <div class="metric"><div class="lbl">Gerçek debi</div><div class="val" data-k="Mdot_Real_1" data-d="4">—<small>kg/s</small></div><canvas data-spark="Mdot_Real_1"></canvas></div>
+          </div>
+          <div class="sub">
+            <div>Düzeltilmiş devir<b data-k="RPM_Corr_1" data-d="0" data-u="rpm">—</b></div>
+            <div>Verim<b data-k="Eta_1" data-pct="1">—</b></div>
+            <div>Pompaja PR payı<b id="margin1">—</b></div>
+            <div>Harita bölgesi<b id="reg1">—</b></div>
           </div>
         </div>
-        <div class="lockhint" id="write-lock"><svg><use href="#i-lock"/></svg>Değiştirmek için giriş yapın</div>
-      </div>
-    </div>
-
-    <div class="grid g2 mt">
-      <div class="card stage" style="--c: var(--series-1)" id="stage1">
-        <h3><span class="sw"></span>Kademe 1 <span class="right muted tiny" id="reg1"></span></h3>
-        <div class="metrics">
-          <div class="metric"><div class="lbl">Harita debisi</div><div class="val" data-k="Mdot_Corr_1" data-d="4">—<small>kg/s</small></div><canvas data-spark="Mdot_Corr_1"></canvas></div>
-          <div class="metric"><div class="lbl">Basınç oranı (TT)</div><div class="val" data-k="PR_TT_1" data-d="4">—</div><canvas data-spark="PR_TT_1"></canvas></div>
-          <div class="metric"><div class="lbl">Gerçek debi</div><div class="val" data-k="Mdot_Real_1" data-d="4">—<small>kg/s</small></div><canvas data-spark="Mdot_Real_1"></canvas></div>
-        </div>
-        <div class="sub">
-          <div>Düzeltilmiş devir<b data-k="RPM_Corr_1" data-d="0" data-u="rpm">—</b></div>
-          <div>Verim<b data-k="Eta_1" data-pct="1">—</b></div>
-          <div>Giriş toplam sıcaklığı<b data-k="Tt_1in_C" data-d="2" data-u="°C">—</b></div>
+        <div class="card stage" style="--c: var(--series-2)" id="stage2">
+          <h3><span class="sw"></span>Kademe 2 <span class="right zone" id="zone2"></span></h3>
+          <div class="metrics">
+            <div class="metric"><div class="lbl">Harita debisi</div><div class="val" data-k="Mdot_Corr_2" data-d="4">—<small>kg/s</small></div><canvas data-spark="Mdot_Corr_2"></canvas></div>
+            <div class="metric"><div class="lbl">Basınç oranı (TT)</div><div class="val" data-k="PR_TT_2" data-d="4">—</div><canvas data-spark="PR_TT_2"></canvas></div>
+            <div class="metric"><div class="lbl">Gerçek debi</div><div class="val" data-k="Mdot_Real_2" data-d="4">—<small>kg/s</small></div><canvas data-spark="Mdot_Real_2"></canvas></div>
+          </div>
+          <div class="sub">
+            <div>Düzeltilmiş devir<b data-k="RPM_Corr_2" data-d="0" data-u="rpm">—</b></div>
+            <div>Verim<b data-k="Eta_2" data-pct="1">—</b></div>
+            <div>Pompaja PR payı<b id="margin2">—</b></div>
+            <div>Harita bölgesi<b id="reg2">—</b></div>
+          </div>
         </div>
       </div>
-      <div class="card stage" style="--c: var(--series-2)" id="stage2">
-        <h3><span class="sw"></span>Kademe 2 <span class="right muted tiny" id="reg2"></span></h3>
-        <div class="metrics">
-          <div class="metric"><div class="lbl">Harita debisi</div><div class="val" data-k="Mdot_Corr_2" data-d="4">—<small>kg/s</small></div><canvas data-spark="Mdot_Corr_2"></canvas></div>
-          <div class="metric"><div class="lbl">Basınç oranı (TT)</div><div class="val" data-k="PR_TT_2" data-d="4">—</div><canvas data-spark="PR_TT_2"></canvas></div>
-          <div class="metric"><div class="lbl">Gerçek debi</div><div class="val" data-k="Mdot_Real_2" data-d="4">—<small>kg/s</small></div><canvas data-spark="Mdot_Real_2"></canvas></div>
+      <div class="grid g2 maps">
+        <div class="card flexcol">
+          <h3>Kademe 1 haritası <span class="right legend maplegend"></span></h3>
+          <div class="chart fill" id="map1"></div>
         </div>
-        <div class="sub">
-          <div>Düzeltilmiş devir<b data-k="RPM_Corr_2" data-d="0" data-u="rpm">—</b></div>
-          <div>Verim<b data-k="Eta_2" data-pct="1">—</b></div>
-          <div>Giriş toplam sıcaklığı<b data-k="Tt_2in_C" data-d="2" data-u="°C">—</b></div>
+        <div class="card flexcol">
+          <h3>Kademe 2 haritası <span class="right legend maplegend"></span></h3>
+          <div class="chart fill" id="map2"></div>
         </div>
       </div>
-    </div>
-
-    <div class="grid g2 mt">
-      <div class="card">
-        <h3>Kademe 1 haritası <span class="right legend"><span><i class="pt" style="background:var(--series-1)"></i>Çalışma noktası</span><span><i class="dash"></i>Pompaj hattı</span></span></h3>
-        <div class="chart" id="map1"></div>
-      </div>
-      <div class="card">
-        <h3>Kademe 2 haritası <span class="right legend"><span><i class="pt" style="background:var(--series-2)"></i>Çalışma noktası</span><span><i class="dash"></i>Pompaj hattı</span></span></h3>
-        <div class="chart" id="map2"></div>
-      </div>
-    </div>
-
-    <div class="section-title">PLC girdileri <span class="muted tiny" id="frozen" style="text-transform:none;letter-spacing:0"></span></div>
-    <div class="grid g6" id="inputs"></div>
-
-    <div class="section-title">Diğer sonuçlar</div>
-    <div class="grid g4">
-      <div class="tile"><div class="lbl">Yatak debisi</div><div class="val" data-k="Mdot_Bearing" data-d="4">—<small>kg/s</small></div></div>
-      <div class="tile"><div class="lbl">Tahmini basma sıcaklığı</div><div class="val" data-k="T_dis_pred_C" data-d="2">—<small>°C</small></div></div>
-      <div class="tile"><div class="lbl">Basma sıcaklığı hatası</div><div class="val" data-k="Delta_T_dis_K" data-d="2" data-sign="1">—<small>K</small></div></div>
-      <div class="tile"><div class="lbl">Çevrim / çözüm süresi</div><div class="val" id="mini-perf">—</div></div>
     </div>
   </section>
 
   <!-- ============================================================ GRAFİKLER -->
-  <section class="view" id="view-charts">
+  <section class="view fit" id="view-charts">
     <div class="toolbar">
       <div class="seg" id="win">
         <button data-s="60" class="active">1 dk</button><button data-s="300">5 dk</button><button data-s="600">10 dk</button>
       </div>
       <span class="muted tiny">Fareyi grafik üzerinde gezdirerek değerleri görün. Boşluklar hesabın geçersiz olduğu anlardır.</span>
     </div>
-    <div class="grid g2" id="charts"></div>
+    <div class="grid g4 charts" id="charts"></div>
   </section>
 
   <!-- ============================================================ PERFORMANS -->
@@ -177,16 +171,14 @@
 
   <!-- ============================================================ AYARLAR -->
   <section class="view" id="view-settings">
-    <div class="notice warn hidden" id="set-locked"><svg><use href="#i-lock"/></svg><div>Ayarları değiştirmek için <a href="#" id="set-login">giriş yapın</a>. Şu an yalnızca görüntülüyorsunuz.</div></div>
-
-    <div class="section-title">PLC bağlantısı</div>
+    <div class="section-title" style="margin-top:4px">PLC bağlantısı</div>
     <div class="card">
       <div class="grid g4">
         <div class="field"><label>Kaynak</label>
-          <div class="seg" id="c-mode"><button data-v="ads">PLC (ADS)</button><button data-v="sim">Simülasyon</button></div>
-          <span class="help">Simülasyon, PLC olmadan arayüzü denemek içindir.</span></div>
+          <div class="seg" id="c-mode"><button data-v="ads">PLC (ADS)</button><button data-v="simads">Simülasyon → PLC</button><button data-v="sim">Simülasyon</button></div>
+          <span class="help" id="c-mode-help"></span></div>
         <div class="field"><label for="c-net">AMS NetID</label><input type="text" class="mono" id="c-net" placeholder="169.254.108.133.1.1">
-          <span class="help">Beckhoff'un AMS NetID'si.</span></div>
+          <span class="help">Beckhoff'un AMS NetID'si (TwinCAT rota listesindeki değer).</span></div>
         <div class="field"><label for="c-port">ADS portu</label><input type="number" id="c-port" min="1" max="65535">
           <span class="help">TwinCAT 3 PLC çalışma zamanı: 851 (1.), 852 (2.) …</span></div>
         <div class="field"><label for="c-ip">IP adresi (isteğe bağlı)</label><input type="text" class="mono" id="c-ip" placeholder="boş = rota tablosundan">
@@ -232,18 +224,8 @@
     </div>
 
     <div class="savebar hidden" id="savebar">
-      <span class="muted" id="save-state">Değişiklik yok</span><span class="spacer"></span>
+      <span class="muted">Kaydedilmemiş değişiklikler var</span><span class="spacer"></span>
       <button class="btn" id="revert">Geri al</button><button class="btn primary" id="save">Kaydet</button>
-    </div>
-
-    <div class="section-title">Güvenlik</div>
-    <div class="card">
-      <div class="grid g3">
-        <div class="field"><label for="pw-old">Mevcut parola</label><input type="password" id="pw-old" autocomplete="current-password"></div>
-        <div class="field"><label for="pw-new">Yeni parola</label><input type="password" id="pw-new" autocomplete="new-password"></div>
-        <div class="field"><label>&nbsp;</label><button class="btn" id="pw-btn">Parolayı değiştir</button></div>
-      </div>
-      <p class="muted tiny" style="margin:10px 0 0">Parolayı unutursanız kurulum dosyasını yeniden çalıştırıp “Güncelle” seçerek yeni parola belirleyebilirsiniz.</p>
     </div>
 
     <div class="section-title">Hakkında</div>
@@ -255,18 +237,6 @@
     <div class="card"><h3>Son olaylar <span class="right muted tiny">en yeni üstte</span></h3><ul class="events" id="events"></ul></div>
   </section>
 </main>
-<footer id="foot">VCS Monitor</footer>
-
-<div class="modal-bg hidden" id="modal">
-  <form class="modal" id="login-form">
-    <h2 id="m-title">Giriş</h2>
-    <p id="m-desc">ASV, PLC'ye yazma ve ayarlar için yönetici parolası gerekir.</p>
-    <div class="field"><label for="m-pw">Parola</label><input type="password" id="m-pw" autocomplete="current-password" required></div>
-    <div class="field hidden" id="m-pw2-f" style="margin-top:10px"><label for="m-pw2">Parola tekrar</label><input type="password" id="m-pw2" autocomplete="new-password"></div>
-    <div class="err-text" id="m-err"></div>
-    <div class="actions"><button type="button" class="btn" id="m-cancel">Vazgeç</button><button type="submit" class="btn primary" id="m-ok">Giriş yap</button></div>
-  </form>
-</div>
 <div class="toasts" id="toasts"></div>
 <script src="/static/charts.js"></script>
 <script src="/static/app.js"></script>

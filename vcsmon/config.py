@@ -74,7 +74,6 @@ _DEFAULT_OUT = {
 DEFAULTS = {
     "web_port": DEFAULT_PORT,
     "web_bind": "0.0.0.0",
-    "password_hash": "",
     "connection": {"mode": "ads", "ams_net_id": "169.254.108.133.1.1", "ams_port": 852, "ip": ""},
     "inputs": dict(_DEFAULT_IN),
     "outputs": {k: {"name": v, "enabled": True} for k, v in _DEFAULT_OUT.items()},
@@ -143,6 +142,7 @@ class ConfigStore:
         data["outputs"] = {k: _merge(DEFAULTS["outputs"][k], data["outputs"].get(k, {}))
                            for k in DEFAULTS["outputs"]}
         data["inputs"] = {k: str(data["inputs"].get(k, DEFAULTS["inputs"][k])) for k in DEFAULTS["inputs"]}
+        data.pop("password_hash", None)  # eski sürümlerden kalan parola artık kullanılmıyor
         return data
 
     def snapshot(self) -> dict:
@@ -182,8 +182,8 @@ def validate_patch(patch: dict) -> dict:
         c = patch["connection"]
         conn = {}
         if "mode" in c:
-            if c["mode"] not in ("ads", "sim"):
-                raise ValueError("Bağlantı tipi ads veya sim olmalı")
+            if c["mode"] not in ("ads", "sim", "simads"):
+                raise ValueError("Bağlantı tipi ads, sim veya simads olmalı")
             conn["mode"] = c["mode"]
         if "ams_net_id" in c:
             parts = str(c["ams_net_id"]).strip().split(".")
