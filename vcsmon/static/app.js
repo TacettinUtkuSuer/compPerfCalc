@@ -224,28 +224,146 @@
   $("#zoom-out").onclick = () => window.VCSFit.step(-1);
   $("#zoom-in").onclick = () => window.VCSFit.step(1);
   $("#zoom-val").ondblclick = () => window.VCSFit.reset();
+  /* ------------------------------------------------------------------ grafikler: düzenlenebilir düzen
+     Düzen sunucuda (config.json → charts) saklanır: tüm bilgisayarlarda aynı görünür ve
+     tarayıcı temizlense de kaybolmaz. */
+  // anahtar: [etiket, birim, ondalık, grup, (taban ad, kademe), çarpan]
+  const FIELDS = {
+    RPM: ["Mil devri", "rpm", 0, "Girdiler"], P_suc_barA: ["Emiş basıncı", "barA", 4, "Girdiler"],
+    T_suc_C: ["Emiş sıcaklığı", "°C", 2, "Girdiler"], P_cross_barA: ["Ara basınç", "barA", 4, "Girdiler"],
+    P_dis_barA: ["Basma basıncı", "barA", 4, "Girdiler"], T_dis_C: ["Basma sıcaklığı", "°C", 2, "Girdiler"],
+    Mdot_Bearing: ["Yatak debisi", "kg/s", 4, "Diğer"], T_dis_pred_C: ["Tahmini basma sıc.", "°C", 2, "Diğer"],
+    Delta_T_dis_K: ["Basma sıc. hatası", "K", 2, "Diğer"], solve_ms: ["Çözüm süresi", "ms", 2, "Diğer"],
+  };
+  for (const i of [1, 2]) Object.assign(FIELDS, {
+    ["Mdot_Corr_" + i]: ["Harita debisi", "kg/s", 4, "Kademe " + i, i], ["PR_TT_" + i]: ["Basınç oranı (TT)", "", 4, "Kademe " + i, i],
+    ["Mdot_Real_" + i]: ["Gerçek debi", "kg/s", 4, "Kademe " + i, i], ["Eta_" + i]: ["Verim", "%", 1, "Kademe " + i, i, 100],
+    ["RPM_Corr_" + i]: ["Düzeltilmiş devir", "rpm", 0, "Kademe " + i, i], ["Margin_" + i]: ["Pompaja PR payı", "%", 1, "Kademe " + i, i],
+  });
+  const GROUPS = ["Girdiler", "Kademe 1", "Kademe 2", "Diğer"];
+  const DEFAULT_CHARTS = {
+    cols: 2, window_s: 60, items: [
+      ["Harita debisi", ["Mdot_Corr_1", "Mdot_Corr_2"]], ["Basınç oranı (TT)", ["PR_TT_1", "PR_TT_2"]],
+      ["Gerçek debi", ["Mdot_Real_1", "Mdot_Real_2"]], ["Verim", ["Eta_1", "Eta_2"]], ["Mil devri", ["RPM"]],
+      ["Basma sıcaklığı hatası", ["Delta_T_dis_K"]], ["Basınçlar", ["P_suc_barA", "P_cross_barA", "P_dis_barA"]],
+      ["Sıcaklıklar", ["T_suc_C", "T_dis_C"]],
+    ].map(([title, keys]) => ({ title, keys, y: "auto", span: 1, rows: 1 })),
+  };
+  const clone = (x) => JSON.parse(JSON.stringify(x));
+  let CH = clone(DEFAULT_CHARTS), editing = false;
+  const fullLabel = (k) => { const f = FIELDS[k]; return f[4] ? `${f[0]} · K${f[4]}` : f[0]; };
+  // ortak taban ad varsa (ör. iki kademenin harita debisi) açıklamada "Kademe 1/2" yeter
+  function chartMeta(it) {
+    const fs = it.keys.map((k) => FIELDS[k]), sameBase = fs.every((f) => f[0] === fs[0][0]) && fs.length > 1;
+    const units = [...new Set(fs.map((f) => f[1]))], unit = units.length === 1 ? units[0] : "";
+    const title = it.title || (sameBase || fs.length === 1 ? fs[0][0] : it.keys.map(fullLabel).join(", "));
+    const series = it.keys.map((k, n) => {
+      const f = FIELDS[k];
+      return { key: k, label: sameBase && f[4] ? "Kademe " + f[4] : fullLabel(k), color: `--series-${n + 1}`, unit: f[1], digits: f[2], mul: f[5] };
+    });
+    return { title, unit, mixed: units.length > 1, series, digits: Math.max(...fs.map((f) => f[2])) };
+  }
   function buildCharts() {
     const box = $("#charts"); box.innerHTML = "";
-    const defs = [
-      ["Harita debisi", "kg/s", 4, [["Mdot_Corr_1", "Kademe 1", "--series-1"], ["Mdot_Corr_2", "Kademe 2", "--series-2"]]],
-      ["Basınç oranı (TT)", "", 4, [["PR_TT_1", "Kademe 1", "--series-1"], ["PR_TT_2", "Kademe 2", "--series-2"]]],
-      ["Gerçek debi", "kg/s", 4, [["Mdot_Real_1", "Kademe 1", "--series-1"], ["Mdot_Real_2", "Kademe 2", "--series-2"]]],
-      ["Verim", "", 4, [["Eta_1", "Kademe 1", "--series-1"], ["Eta_2", "Kademe 2", "--series-2"]]],
-      ["Mil devri", "rpm", 0, [["RPM", "Ölçülen", "--series-1"]]],
-      ["Basma sıcaklığı hatası", "K", 2, [["Delta_T_dis_K", "Tahmin − ölçüm", "--series-3"]]],
-      ["Basınçlar", "barA", 4, [["P_suc_barA", "Emiş", "--series-1"], ["P_cross_barA", "Ara", "--series-2"], ["P_dis_barA", "Basma", "--series-3"]]],
-      ["Sıcaklıklar", "°C", 2, [["T_suc_C", "Emiş", "--series-1"], ["T_dis_C", "Basma", "--series-2"]]],
-    ];
-    tcharts = defs.map(([title, unit, d, series]) => {
-      const card = document.createElement("div"); card.className = "card";
-      const legend = series.length > 1 ? `<span class="right legend">${series.map(([, l, c]) => `<span><i style="background:var(${c})"></i>${l}</span>`).join("")}</span>` : "";
-      card.innerHTML = `<h3>${title}${unit ? ` <span class="muted" style="text-transform:none;letter-spacing:0">[${unit}]</span>` : ""}${legend}</h3><div class="chart fill"></div>`;
+    box.style.setProperty("--cols", CH.cols);
+    $$("#cols button").forEach((b) => b.classList.toggle("active", +b.dataset.c === CH.cols));
+    $$("#win button").forEach((b) => b.classList.toggle("active", +b.dataset.s === CH.window_s)); S.win = CH.window_s;
+    tcharts = CH.items.map((it, i) => {
+      const m = chartMeta(it), card = document.createElement("div"); card.className = "card";
+      card.style.gridColumn = `span ${Math.min(it.span || 1, CH.cols)}`; card.style.gridRow = `span ${it.rows || 1}`;
+      const legend = m.series.length > 1 ? `<span class="legend">${m.series.map((x) => `<span><i style="background:var(${x.color})"></i>${esc(x.label)}</span>`).join("")}</span>` : "";
+      const tools = `<span class="ch-tools"><button data-act="left" title="Öne al"><svg><use href="#i-left"/></svg></button><button data-act="right" title="Arkaya al"><svg><use href="#i-right"/></svg></button>` +
+        `<button data-act="edit" title="Düzenle"><svg><use href="#i-gear"/></svg></button><button data-act="del" class="del" title="Sil"><svg><use href="#i-x"/></svg></button></span>`;
+      card.innerHTML = `<h3><span class="ttl">${esc(m.title)}${m.unit ? ` <span class="muted u">[${esc(m.unit)}]</span>` : ""}</span>${legend}${tools}</h3><div class="chart fill"></div>`;
+      card.querySelectorAll(".ch-tools button").forEach((b) => (b.onclick = () => chartAction(b.dataset.act, i)));
+      card.ondblclick = () => { if (editing) openEditor(i); };
       box.appendChild(card);
-      return new TimeChart(card.querySelector(".chart"), { height: "fill", unit, digits: d, series: series.map(([key, label, color]) => ({ key, label, color })) });
+      return new TimeChart(card.querySelector(".chart"), {
+        height: "fill", unit: m.unit, digits: m.digits, series: m.series, zero: it.y === "zero",
+        ymin: it.y === "fixed" ? it.ymin : null, ymax: it.y === "fixed" ? it.ymax : null,
+      });
     });
-    perfChart = new TimeChart($("#perf-chart"), { unit: "ms", digits: 2, height: 200, zero: true, series: [{ key: "solve_ms", label: "Çözüm süresi", color: "--series-1" }] });
+    if (!perfChart) perfChart = new TimeChart($("#perf-chart"), { unit: "ms", digits: 2, height: 200, zero: true, series: [{ key: "solve_ms", label: "Çözüm süresi", color: "--series-1" }] });
+    if (window.VCSFit) requestAnimationFrame(() => window.VCSFit.apply());
+    scheduleDraw();
   }
-  $$("#win button").forEach((b) => (b.onclick = () => { $$("#win button").forEach((x) => x.classList.toggle("active", x === b)); S.win = +b.dataset.s; redrawAll(); }));
+  let saveTimer = null;
+  function saveCharts(reset) {
+    clearTimeout(saveTimer);
+    saveTimer = setTimeout(() => act(async () => {
+      const r = await api("/api/charts", { charts: reset ? null : CH });
+      if (S.cfg) S.cfg.charts = r.charts;
+      toast(reset ? "Grafik düzeni varsayılana döndü" : "Grafik düzeni kaydedildi", "ok");
+    }), reset ? 0 : 500);
+  }
+  function setCharts(c, save) { CH = c; buildCharts(); if (save) saveCharts(); }
+  function chartAction(a, i) {
+    const items = CH.items;
+    if (a === "left" && i > 0) [items[i - 1], items[i]] = [items[i], items[i - 1]];
+    else if (a === "right" && i < items.length - 1) [items[i + 1], items[i]] = [items[i], items[i + 1]];
+    else if (a === "edit") return openEditor(i);
+    else if (a === "del") {
+      if (items.length <= 1) return toast("En az bir grafik kalmalı", "err");
+      if (!confirm(`"${chartMeta(items[i]).title}" grafiği silinsin mi?`)) return;
+      items.splice(i, 1);
+    } else return;
+    setCharts(CH, true);
+  }
+  $$("#win button").forEach((b) => (b.onclick = () => { CH.window_s = +b.dataset.s; setCharts(CH, true); }));
+  $$("#cols button").forEach((b) => (b.onclick = () => { CH.cols = +b.dataset.c; setCharts(CH, true); }));
+  $("#ch-edit").onclick = () => {
+    editing = !editing; $("#view-charts").classList.toggle("editing", editing);
+    $("#ch-edit span").textContent = editing ? "Bitti" : "Düzenle"; $("#ch-edit").classList.toggle("primary", editing);
+    $("#ch-hint").textContent = editing ? "Oklarla sırayı değiştirin, ⚙ ile serileri, ekseni ve boyutu ayarlayın. Değişiklikler hemen kaydedilir." :
+      "Fareyle üzerine gelince değerler görünür. Boşluklar hesabın geçersiz olduğu anlardır.";
+  };
+  $("#ch-add").onclick = () => { if (CH.items.length >= 16) return toast("En fazla 16 grafik", "err"); openEditor(-1); };
+  $("#ch-reset").onclick = () => { if (confirm("Grafik düzeni varsayılana dönsün mü?")) { CH = clone(DEFAULT_CHARTS); buildCharts(); saveCharts(true); } };
+
+  // ---- grafik düzenleme penceresi
+  let edIdx = -1, ed = null;
+  function segPick(sel, v) { $$(sel + " button").forEach((b) => b.classList.toggle("active", b.dataset.v === String(v))); }
+  function renderSeries() {
+    const box = $("#chm-series");
+    box.innerHTML = GROUPS.map((g) => `<div class="grp"><b>${g}</b>${Object.keys(FIELDS).filter((k) => FIELDS[k][3] === g).map((k) => {
+      const n = ed.keys.indexOf(k), on = n >= 0, full = ed.keys.length >= 6 && !on;
+      return `<label class="${full ? "off" : ""}"><input type="checkbox" data-k="${k}" ${on ? "checked" : ""} ${full ? "disabled" : ""}>` +
+        `<span class="sw" style="${on ? `background:var(--series-${n + 1})` : ""}"></span><span class="nm" title="${esc(fullLabel(k))}">${esc(FIELDS[k][0])}</span><small class="muted">${FIELDS[k][1] ? " " + esc(FIELDS[k][1]) : ""}</small></label>`;
+    }).join("")}</div>`).join("");
+    box.querySelectorAll("input").forEach((i) => (i.onchange = () => {
+      const k = i.dataset.k; if (i.checked) ed.keys.push(k); else ed.keys = ed.keys.filter((x) => x !== k);
+      renderSeries();
+    }));
+    $("#chm-warn").classList.toggle("hidden", new Set(ed.keys.map((k) => FIELDS[k][1])).size < 2);
+  }
+  function openEditor(i) {
+    edIdx = i; ed = i < 0 ? { title: "", keys: [], y: "auto", span: 1, rows: 1 } : clone(CH.items[i]);
+    $("#chm-h").textContent = i < 0 ? "Yeni grafik" : "Grafiği düzenle";
+    $("#chm-title").value = ed.title || ""; $("#chm-min").value = ed.ymin ?? ""; $("#chm-max").value = ed.ymax ?? "";
+    segPick("#chm-y", ed.y); segPick("#chm-span", ed.span || 1); segPick("#chm-rows", ed.rows || 1);
+    $$(".yfix").forEach((e) => e.classList.toggle("hidden", ed.y !== "fixed"));
+    $("#chm-err").textContent = ""; renderSeries();
+    $("#ch-modal").classList.remove("hidden"); $("#chm-title").focus();
+  }
+  $$("#chm-y button").forEach((b) => (b.onclick = () => { ed.y = b.dataset.v; segPick("#chm-y", ed.y); $$(".yfix").forEach((e) => e.classList.toggle("hidden", ed.y !== "fixed")); }));
+  $$("#chm-span button").forEach((b) => (b.onclick = () => { ed.span = +b.dataset.v; segPick("#chm-span", ed.span); }));
+  $$("#chm-rows button").forEach((b) => (b.onclick = () => { ed.rows = +b.dataset.v; segPick("#chm-rows", ed.rows); }));
+  const closeEditor = () => $("#ch-modal").classList.add("hidden");
+  $("#chm-cancel").onclick = closeEditor;
+  $("#ch-modal").addEventListener("mousedown", (e) => { if (e.target.id === "ch-modal") closeEditor(); });
+  document.addEventListener("keydown", (e) => { if (e.key === "Escape" && !$("#ch-modal").classList.contains("hidden")) closeEditor(); });
+  $("#chm-ok").onclick = () => {
+    const err = (m) => ($("#chm-err").textContent = m);
+    if (!ed.keys.length) return err("En az bir seri seçin");
+    ed.title = $("#chm-title").value.trim();
+    if (ed.y === "fixed") {
+      const lo = parseFloat($("#chm-min").value), hi = parseFloat($("#chm-max").value);
+      if (!(isFinite(lo) && isFinite(hi) && lo < hi)) return err("Sabit eksen için alt sınır üst sınırdan küçük olmalı");
+      ed.ymin = lo; ed.ymax = hi;
+    } else { delete ed.ymin; delete ed.ymax; }
+    if (edIdx < 0) CH.items.push(ed); else CH.items[edIdx] = ed;
+    closeEditor(); setCharts(CH, true);
+  };
 
   /* ------------------------------------------------------------------ performans */
   function renderPerf() {
@@ -343,7 +461,10 @@
   });
 
   /* ------------------------------------------------------------------ başlangıç */
-  async function loadConfig() { const d = await api("/api/config"); S.cfg = d.config; S.meta = { inputs: d.inputs, outputs: d.outputs }; fillSettings(); }
+  async function loadConfig() {
+    const d = await api("/api/config"); S.cfg = d.config; S.meta = { inputs: d.inputs, outputs: d.outputs }; fillSettings();
+    const c = d.config.charts; CH = c && c.items && c.items.every((it) => it.keys.every((k) => FIELDS[k])) ? clone(c) : clone(DEFAULT_CHARTS);
+  }
   async function loadInfo() {
     const i = await api("/api/info"); S.info = i;
     $("#ver").textContent = "v" + i.version; document.title = `VCS Monitor v${i.version}`;

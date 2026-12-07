@@ -33,9 +33,10 @@ RESULT_KEYS = [k for k, *_ in OUTPUTS] + [
     "Tt_1in_C", "Tt_2in_C", "P_t1in_barA", "P_t1out_barA", "P_t2in_barA", "P_t2out_barA",
     "Display_Age_ms", "Last_Valid_Age_ms"]
 
-HIST_FIELDS = ["t", "RPM", "P_suc_barA", "T_suc_C", "P_cross_barA", "P_dis_barA", "T_dis_C",
-               "Mdot_Corr_1", "Mdot_Corr_2", "PR_TT_1", "PR_TT_2", "Mdot_Real_1", "Mdot_Real_2",
-               "Eta_1", "Eta_2", "Delta_T_dis_K", "solve_ms", "q"]
+HIST_INPUTS = ["RPM", "P_suc_barA", "T_suc_C", "P_cross_barA", "P_dis_barA", "T_dis_C"]
+HIST_RESULTS = ["Mdot_Corr_1", "Mdot_Corr_2", "PR_TT_1", "PR_TT_2", "Mdot_Real_1", "Mdot_Real_2",
+                "Eta_1", "Eta_2", "Delta_T_dis_K", "RPM_Corr_1", "RPM_Corr_2", "Mdot_Bearing", "T_dis_pred_C"]
+HIST_FIELDS = ["t"] + HIST_INPUTS + HIST_RESULTS + ["Margin_1", "Margin_2", "solve_ms", "q"]
 QUALITY_CODE = {"offline": 0, "invalid": 1, "warning": 2, "trend": 3, "valid": 4}
 
 
@@ -410,8 +411,10 @@ class Engine:
             "min_interval_ms": cfg["cycle"]["min_interval_ms"],
         }
         if hist and inputs is not None:
-            row = [st["t"]] + [_clean(inputs.get(k)) for k in HIST_FIELDS[1:7]]
-            row += [(_clean(res.get(k)) if res and res.get("Current") else None) for k in HIST_FIELDS[7:16]]
+            row = [st["t"]] + [_clean(inputs.get(k)) for k in HIST_INPUTS]
+            row += [(_clean(res.get(k)) if res and res.get("Current") else None) for k in HIST_RESULTS]
+            sg = st["surge"] or {}
+            row += [_clean((sg.get(i) or {}).get("margin_pct")) for i in ("1", "2")]
             row += [round(res["Solve_ms"], 3) if res else None, QUALITY_CODE[q]]
             self.history.append(row)
             st["hist"] = row

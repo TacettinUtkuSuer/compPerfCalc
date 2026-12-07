@@ -15,6 +15,9 @@
   --series-1: #338ced;
   --series-2: #e76624;
   --series-3: #00a888;
+  --series-4: #d28e05;
+  --series-5: #e24d8b;
+  --series-6: #0aac23;
   --good: #0aac23;
   --warning: #fbb315;
   --serious: #f18a59;
@@ -42,6 +45,9 @@
   --series-1: #257de0;
   --series-2: #f47230;
   --series-3: #00b894;
+  --series-4: #f2a600;
+  --series-5: #ee7fac;
+  --series-6: #008a17;
   --accent: #257de0;
   --shadow: 0 1px 2px rgba(16,24,40,.06), 0 6px 18px rgba(16,24,40,.06);
 }
@@ -364,3 +370,42 @@ html:not(.fitmode) .zoom { display: none; }
 .kv.big { gap: 2px 12px; }
 .kv.big dt, .kv.big dd { line-height: 1.5; }
 .st-card .code { max-width: 100%; overflow: hidden; text-overflow: ellipsis; box-sizing: border-box; }
+
+/* ---------------------------------------------------------------- düzenlenebilir grafikler */
+.btn.sm { padding: 5px 11px; font-size: 12.5px; border-radius: 9px; }
+.edit-only { display: inline-flex; gap: 8px; }
+#view-charts:not(.editing) .edit-only { display: none; }
+#view-charts .toolbar .hint { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; flex: 0 1 auto; }
+.charts .card { min-height: 120px; }
+.charts .card h3 { display: flex; align-items: center; gap: 10px; min-height: 22px; }
+.charts .card h3 .ttl { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.charts .card h3 .u { text-transform: none; letter-spacing: 0; font-weight: 500; }
+.charts .card h3 .legend { margin-left: auto; flex-wrap: nowrap; gap: 10px; text-transform: none; letter-spacing: 0; font-weight: 500; white-space: nowrap; overflow: hidden; }
+.ch-tools { display: none; gap: 4px; flex: none; }
+.charts .card h3 .legend + .ch-tools { margin-left: 6px; }
+.charts .card h3 .ttl + .ch-tools { margin-left: auto; }
+#view-charts.editing .ch-tools { display: inline-flex; }
+#view-charts.editing .charts .card { outline: 1.5px dashed var(--border-strong); outline-offset: -1px; cursor: default; }
+.ch-tools button { width: 26px; height: 26px; border-radius: 7px; border: 1px solid var(--border); background: var(--surface-2); color: var(--text-secondary);
+  display: grid; place-items: center; cursor: pointer; padding: 0; }
+.ch-tools button svg { width: 13px; height: 13px; }
+.ch-tools button:hover { color: var(--text-primary); border-color: var(--border-strong); }
+.ch-tools button.del:hover { color: var(--critical); }
+.modal.wide { width: min(660px, 100%); max-height: calc(100% - 40px); overflow-y: auto; }
+.modal input[type=text], .modal input[type=number] { width: 100%; box-sizing: border-box; }
+.serieslist { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; padding: 10px 12px; border: 1px solid var(--border); border-radius: 11px; background: var(--surface-2); }
+.serieslist .grp b { display: block; font-size: 11px; letter-spacing: .6px; text-transform: uppercase; color: var(--text-tertiary); margin-bottom: 5px; }
+.serieslist label { display: flex; align-items: center; gap: 7px; font-size: 12.5px; padding: 3px 0; cursor: pointer; color: var(--text-primary); white-space: nowrap; }
+.serieslist label.off { opacity: .45; cursor: default; }
+.serieslist input { margin: 0; accent-color: var(--accent); }
+.serieslist .sw { width: 10px; height: 10px; border-radius: 3px; background: var(--surface-3); flex: none; }
+.serieslist small { font-size: 11px; }
+.fieldrow { display: flex; gap: 16px; align-items: flex-end; flex-wrap: wrap; }
+.fieldrow .yfix { width: 120px; }
+html.fitmode .charts { grid-template-columns: repeat(var(--cols, 2), minmax(0, 1fr)); }
+.modal.wide { width: min(800px, 100%); }
+.serieslist { gap: 12px 18px; }
+.serieslist .grp { min-width: 0; }
+.serieslist label { overflow: hidden; min-width: 0; }
+.serieslist label .nm { overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+#view-charts.editing .charts .card h3 .legend { display: none; }

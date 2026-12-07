@@ -85,6 +85,16 @@ def test_web_flow(rt):
     # statik dosyalar ve harita
     with urllib.request.urlopen(base + "/") as h:
         assert b"VCS Monitor" in h.read()
+    # grafik düzeni sunucuda saklanır
+    lay = {"cols": 1, "window_s": 600, "items": [{"title": "Verim", "keys": ["Eta_1", "Eta_2"], "y": "zero"}]}
+    assert c.req("/api/charts", {"charts": lay}, header=False)[0] == 403
+    st2, d2 = c.req("/api/charts", {"charts": lay})
+    assert st2 == 200 and d2["charts"]["cols"] == 1 and r.store.get("charts")["items"][0]["keys"] == ["Eta_1", "Eta_2"]
+    assert c.req("/api/charts", {"charts": {"items": []}})[0] == 400
+    assert c.req("/api/config")[1]["config"]["charts"]["window_s"] == 600
+    assert c.req("/api/charts", {"charts": None})[1]["charts"] is None
+    h = c.req("/api/history")[1]
+    assert "Margin_1" in h["fields"] and len(h["rows"][-1]) == len(h["fields"])
     mp = c.req("/api/map")[1]
     assert mp["1"]["lines"] and mp["1"]["surge"] and mp["2"]["safe"]
     with pytest.raises(urllib.error.HTTPError):

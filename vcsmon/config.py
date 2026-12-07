@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import copy
+import math
 import json
 import os
 import sys
@@ -88,6 +89,7 @@ DEFAULTS = {
         "frozen_s": 10,             # girdiler bu kadar süre hiç değişmezse uyarı
     },
     "ui": {"push_hz": 10},
+    "charts": None,  # Grafikler sayfası düzeni (None = varsayılan düzen)
     "update_check": True,
 }
 
@@ -249,3 +251,49 @@ def validate_patch(patch: dict) -> dict:
         if key in patch:
             out[key] = bool(patch[key])
     return out
+
+
+# ---------------------------------------------------------------- grafik düzeni
+CHART_FIELDS = {"RPM", "P_suc_barA", "T_suc_C", "P_cross_barA", "P_dis_barA", "T_dis_C",
+                "Mdot_Corr_1", "Mdot_Corr_2", "PR_TT_1", "PR_TT_2", "Mdot_Real_1", "Mdot_Real_2",
+                "Eta_1", "Eta_2", "Delta_T_dis_K", "RPM_Corr_1", "RPM_Corr_2", "Mdot_Bearing",
+                "T_dis_pred_C", "Margin_1", "Margin_2", "solve_ms"}
+CHART_MAX, SERIES_MAX = 16, 6
+
+
+def validate_charts(body):
+    """Grafikler sayfası düzenini doğrula. None → varsayılana dön."""
+    if body is None:
+        return None
+    if not isinstance(body, dict):
+        raise ValueError("Geçersiz grafik düzeni")
+    cols = int(body.get("cols", 2))
+    if not 1 <= cols <= 4:
+        raise ValueError("Sütun sayısı 1-4 olmalı")
+    win = int(body.get("window_s", 60))
+    if win not in (60, 300, 600):
+        raise ValueError("Zaman penceresi 60, 300 veya 600 sn olmalı")
+    items = body.get("items")
+    if not isinstance(items, list) or not 1 <= len(items) <= CHART_MAX:
+        raise ValueError(f"1-{CHART_MAX} grafik olmalı")
+    out = []
+    for it in items:
+        if not isinstance(it, dict):
+            raise ValueError("Geçersiz grafik")
+        keys = it.get("keys")
+        if not isinstance(keys, list) or not 1 <= len(keys) <= SERIES_MAX:
+            raise ValueError(f"Her grafikte 1-{SERIES_MAX} seri olmalı")
+        if any(k not in CHART_FIELDS for k in keys) or len(set(keys)) != len(keys):
+            raise ValueError("Bilinmeyen veya tekrarlanan seri")
+        y = it.get("y", "auto")
+        if y not in ("auto", "zero", "fixed"):
+            raise ValueError("Y ekseni auto, zero veya fixed olmalı")
+        c = {"title": str(it.get("title") or "")[:60], "keys": [str(k) for k in keys], "y": y,
+             "span": max(1, min(4, int(it.get("span", 1)))), "rows": max(1, min(3, int(it.get("rows", 1))))}
+        if y == "fixed":
+            lo, hi = float(it.get("ymin")), float(it.get("ymax"))
+            if not (math.isfinite(lo) and math.isfinite(hi) and lo < hi):
+                raise ValueError("Sabit eksende alt sınır üst sınırdan küçük olmalı")
+            c["ymin"], c["ymax"] = lo, hi
+        out.append(c)
+    return {"cols": cols, "window_s": win, "items": out}

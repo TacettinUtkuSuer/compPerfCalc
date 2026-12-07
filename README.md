@@ -92,7 +92,7 @@ Ayarlar ve günlükler `C:\ProgramData\VCS Monitor\` klasöründedir (`config.js
 | Sayfa | İçerik |
 |---|---|
 | **Panel** | ASV anahtarı, hesap durumu, PLC yazma anahtarı, iki kademenin ana değerleri, pompaj bölgesi ve pompaja PR payı, canlı kompresör haritaları (son 60 sn izi, güvenli/kontrol/pompaj hatları), PLC girdileri. Pencereye ölçeklenir, kaydırma gerekmez. |
-| **Grafikler** | 1/5/10 dk zaman serileri (debi, PR, verim, devir, basınçlar, sıcaklıklar) |
+| **Grafikler** | 1/5/10 dk zaman serileri. Düzenlenebilir: grafik ekle/sil/sırala, seriler, Y ekseni, boyut, sütun sayısı |
 | **Performans** | ADS okuma/yazma, çözüm (takip/tam arama), çevrim süreleri (ortalama/p50/p99/en kötü), önerilen aralık |
 | **Ayarlar** | bağlantı kaynağı, değişken eşleme, çevrim ayarları, sürüm bilgisi |
 | **Olaylar** | bağlantı kopması, PLC durum değişimi, ayar değişiklikleri |
@@ -140,6 +140,23 @@ gerektirmez.
   Seçim o bilgisayarın tarayıcısında saklanır. Yüzdeye çift tıklamak %100'e döndürür.
   İçerik sığmayacaksa büyütme kendiliğinden sınırlanır.
 - Dar veya dikey ekranlarda (telefon, dikey tablet) normal kaydırmalı düzen kullanılır.
+
+### Grafikler sayfasını düzenleme
+
+**Düzenle** düğmesiyle düzenleme moduna geçilir. Değişiklikler hemen kaydedilir.
+
+- **Sütun** (1–4) ve **zaman penceresi** (1/5/10 dk) araç çubuğundan seçilir.
+- Her grafikte **‹ ›** sırayı değiştirir, **⚙** düzenleme penceresini açar, **✕** grafiği siler.
+- Düzenleme penceresinde şunlar ayarlanır:
+  - başlık;
+  - seriler: en fazla 6; girdiler, iki kademenin sonuçları, pompaj payı, yatak debisi ve çözüm süresi arasından seçilir;
+  - Y ekseni: otomatik, sıfırdan veya sabit alt/üst sınır;
+  - genişlik (1–4 sütun) ve yükseklik (1–3 satır).
+- **+ Grafik ekle** yeni grafik ekler, **Varsayılana dön** ilk düzene döndürür.
+- Farklı birimdeki seriler aynı grafiğe konursa uyarı çıkar. Tek eksende okunması zor olduğu için ayrı grafikler önerilir.
+
+Düzen sunucuda (`config.json`) saklanır. Bu yüzden ağdaki tüm bilgisayarlarda aynı görünür,
+güncellemeden sonra da korunur. Grafikler her zaman ekrana sığar.
 
 ### Akışkan tablosu (R1233zd(E))
 

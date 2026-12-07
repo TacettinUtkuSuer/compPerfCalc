@@ -19,6 +19,10 @@
   <symbol id="i-sun" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" d="M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8zm0-6v2m0 16v2M4.9 4.9l1.4 1.4m11.4 11.4 1.4 1.4M2 12h2m16 0h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></symbol>
   <symbol id="i-moon" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round" d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/></symbol>
   <symbol id="i-play" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round" d="M7 4v16l13-8z"/></symbol>
+  <symbol id="i-edit" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round" d="M4 20h4L19 9l-4-4L4 16zM13.5 6.5l4 4"/></symbol>
+  <symbol id="i-gear" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3.2" fill="none" stroke="currentColor" stroke-width="2.2"/><path fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" d="M12 2.5v3M12 18.5v3M2.5 12h3M18.5 12h3M5.3 5.3l2.1 2.1M16.6 16.6l2.1 2.1M5.3 18.7l2.1-2.1M16.6 7.4l2.1-2.1"/></symbol>
+  <symbol id="i-left" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" d="M15 5l-7 7 7 7"/></symbol>
+  <symbol id="i-right" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" d="M9 5l7 7-7 7"/></symbol>
   <symbol id="i-wave" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" d="M2 12c2.5-5 5-5 7.5 0s5 5 7.5 0 3.5-3 5-2"/></symbol>
 </svg>
 
@@ -137,10 +141,17 @@
   <!-- ============================================================ GRAFİKLER -->
   <section class="view fit" id="view-charts">
     <div class="toolbar">
-      <div class="seg" id="win">
+      <div class="seg" id="win" title="Zaman penceresi">
         <button data-s="60" class="active">1 dk</button><button data-s="300">5 dk</button><button data-s="600">10 dk</button>
       </div>
-      <span class="muted tiny">Fareyi grafik üzerinde gezdirerek değerleri görün. Boşluklar hesabın geçersiz olduğu anlardır.</span>
+      <span class="muted tiny">Sütun</span>
+      <div class="seg" id="cols" title="Sütun sayısı">
+        <button data-c="1">1</button><button data-c="2">2</button><button data-c="3">3</button><button data-c="4">4</button>
+      </div>
+      <span class="muted tiny hint" id="ch-hint">Fareyle üzerine gelince değerler görünür. Boşluklar hesabın geçersiz olduğu anlardır.</span>
+      <div class="spacer"></div>
+      <span class="edit-only"><button class="btn sm" id="ch-add">+ Grafik ekle</button><button class="btn sm" id="ch-reset">Varsayılana dön</button></span>
+      <button class="btn sm" id="ch-edit"><svg><use href="#i-edit"/></svg><span>Düzenle</span></button>
     </div>
     <div class="grid g4 charts" id="charts"></div>
   </section>
@@ -241,6 +252,27 @@
     <div class="card"><h3>Son olaylar <span class="right muted tiny">en yeni üstte</span></h3><ul class="events" id="events"></ul></div>
   </section>
 </main>
+
+<div class="modal-bg hidden" id="ch-modal">
+  <div class="modal wide" role="dialog" aria-labelledby="chm-h">
+    <h2 id="chm-h">Grafik</h2>
+    <div class="field"><label for="chm-title">Başlık</label><input type="text" id="chm-title" maxlength="60" placeholder="Boş bırakılırsa seriden alınır"></div>
+    <div class="field mt"><label>Seriler <span class="muted" style="font-weight:500">(en fazla 6; renkler seçim sırasına göre)</span></label>
+      <div id="chm-series" class="serieslist"></div></div>
+    <div class="notice warn mt hidden" id="chm-warn"><svg><use href="#i-alert"/></svg><div>Seçili seriler farklı birimlerde. Tek eksende okunması zorlaşır; ayrı grafikler önerilir.</div></div>
+    <div class="fieldrow mt">
+      <div class="field"><label>Y ekseni</label><div class="seg" id="chm-y"><button data-v="auto">Otomatik</button><button data-v="zero">Sıfırdan</button><button data-v="fixed">Sabit</button></div></div>
+      <div class="field yfix"><label for="chm-min">Alt sınır</label><input type="number" id="chm-min" step="any"></div>
+      <div class="field yfix"><label for="chm-max">Üst sınır</label><input type="number" id="chm-max" step="any"></div>
+    </div>
+    <div class="fieldrow mt">
+      <div class="field"><label>Genişlik (sütun)</label><div class="seg" id="chm-span"><button data-v="1">1</button><button data-v="2">2</button><button data-v="3">3</button><button data-v="4">4</button></div></div>
+      <div class="field"><label>Yükseklik (satır)</label><div class="seg" id="chm-rows"><button data-v="1">1</button><button data-v="2">2</button><button data-v="3">3</button></div></div>
+    </div>
+    <div class="err-text" id="chm-err"></div>
+    <div class="actions"><button class="btn" id="chm-cancel">İptal</button><button class="btn primary" id="chm-ok">Tamam</button></div>
+  </div>
+</div>
 </div>
 <div class="toasts" id="toasts"></div>
 <script src="/static/fit.js"></script>

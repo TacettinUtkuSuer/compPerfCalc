@@ -13,6 +13,7 @@
       surface: g("--surface-1"), text: g("--text-primary"), text2: g("--text-secondary"), text3: g("--text-tertiary"),
       grid: g("--grid"), axis: g("--axis"), border: g("--border-strong"),
       "--series-1": g("--series-1"), "--series-2": g("--series-2"), "--series-3": g("--series-3"),
+      "--series-4": g("--series-4"), "--series-5": g("--series-5"), "--series-6": g("--series-6"),
       critical: g("--critical"), serious: g("--serious"), good: g("--good"), font: g("--font"),
     };
     return css;
@@ -70,6 +71,8 @@
       new ResizeObserver(() => this.draw()).observe(el);
     }
     set(rows, idx, t0, t1) { this.rows = rows; this.idx = idx; this.t0 = t0; this.t1 = t1; this.draw(); }
+    // seri değeri (isteğe bağlı çarpan: ör. verim 0-1 → %)
+    v(r, s) { const x = r[this.idx[s.key]]; return x === null || x === undefined ? null : s.mul ? x * s.mul : x; }
     draw() {
       if (!this.el.offsetParent) return;
       const C = colors(), o = this.o;
@@ -81,11 +84,15 @@
       const pw = w - pad.l - pad.r, ph = h - pad.t - pad.b;
       let lo = Infinity, hi = -Infinity;
       for (const s of o.series) {
-        const j = this.idx[s.key];
-        for (const r of rows) { const v = r[j]; if (v !== null && v !== undefined) { if (v < lo) lo = v; if (v > hi) hi = v; } }
+        for (const r of rows) { const v = this.v(r, s); if (v !== null) { if (v < lo) lo = v; if (v > hi) hi = v; } }
       }
-      if (o.zero) { lo = Math.min(lo, 0); }
-      const nt = niceTicks(lo, hi, 4), dg = o.tickDigits ?? decimals(nt.step);
+      if (o.zero) { lo = Math.min(lo, 0); hi = Math.max(hi, 0); }
+      let nt;
+      if (o.ymin != null && o.ymax != null) {
+        const t = niceTicks(o.ymin, o.ymax, 4);
+        nt = { lo: o.ymin, hi: o.ymax, step: t.step, ticks: t.ticks.filter((v) => v >= o.ymin - 1e-12 && v <= o.ymax + 1e-12) };
+      } else nt = niceTicks(lo, hi, 4);
+      const dg = o.tickDigits ?? decimals(nt.step);
       const X = (t) => pad.l + ((t - t0) / (t1 - t0)) * pw;
       const Y = (v) => pad.t + ph - ((v - nt.lo) / (nt.hi - nt.lo)) * ph;
       ctx.font = `11px ${C.font}`; ctx.textBaseline = "middle";
@@ -99,12 +106,11 @@
       // series
       ctx.save(); ctx.beginPath(); ctx.rect(pad.l, pad.t - 2, pw, ph + 4); ctx.clip();
       for (const s of o.series) {
-        const j = this.idx[s.key];
         ctx.strokeStyle = C[s.color] || s.color; ctx.lineWidth = 2; ctx.lineJoin = "round"; ctx.lineCap = "round";
         ctx.beginPath(); let pen = false, lastX = -1, bmin = 0, bmax = 0, n = 0;
         for (const r of rows) {
-          const v = r[j];
-          if (v === null || v === undefined) { pen = false; continue; }
+          const v = this.v(r, s);
+          if (v === null) { pen = false; continue; }
           const x = X(r[0]), y = Y(v);
           if (!pen) { ctx.moveTo(x, y); pen = true; lastX = x; continue; }
           if (x - lastX < 0.6) { // aynı piksel sütunu: zarf
@@ -127,11 +133,12 @@
           ctx.strokeStyle = C.axis; ctx.lineWidth = 1; ctx.beginPath(); ctx.moveTo(x, pad.t); ctx.lineTo(x, pad.t + ph); ctx.stroke();
           let html = `<div class="t">${hhmmss(best[0])}</div>`;
           for (const s of o.series) {
-            const v = best[this.idx[s.key]], col = C[s.color] || s.color;
-            if (v !== null && v !== undefined) {
+            const v = this.v(best, s), col = C[s.color] || s.color;
+            if (v !== null && v >= nt.lo && v <= nt.hi) {
               ctx.beginPath(); ctx.arc(x, Y(v), 4.5, 0, 7); ctx.fillStyle = col; ctx.fill(); ctx.lineWidth = 2; ctx.strokeStyle = C.surface; ctx.stroke();
             }
-            html += `<div class="r"><i style="background:${col}"></i>${s.label}<b>${fmt(v, o.digits)}${o.unit ? " " + o.unit : ""}</b></div>`;
+            const u = s.unit ?? o.unit, d = s.digits ?? o.digits;
+            html += `<div class="r"><i style="background:${col}"></i>${s.label}<b>${fmt(v, d)}${u ? " " + u : ""}</b></div>`;
           }
           this.tip.innerHTML = html; this.tip.style.display = "block";
           const tw = this.tip.offsetWidth;

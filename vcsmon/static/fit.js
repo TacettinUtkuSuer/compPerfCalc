@@ -19,7 +19,7 @@ Dar / dikey ekranlarda (telefon, tablet dikey) normal kaydırmalı düzen kullan
   // içerik sığmazsa gereken mantıksal yükseklik (panel görünümünde ölçülür)
   function neededH(logicalH) {
     let need = 0;
-    for (const sel of [".view.fit.active .side", ".view.fit.active .mainarea"]) {
+    for (const sel of [".view.fit.active .side", ".view.fit.active .mainarea", ".view.fit.active .charts"]) {
       const el = document.querySelector(sel);
       if (el && el.clientHeight) need = Math.max(need, logicalH - el.clientHeight + el.scrollHeight);
     }
