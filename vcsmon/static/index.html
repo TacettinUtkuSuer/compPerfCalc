@@ -127,11 +127,11 @@
       </div>
       <div class="grid g2 maps">
         <div class="card flexcol">
-          <h3>Kademe 1 haritası <span class="right legend maplegend"></span></h3>
+          <h3>Kademe 1 haritası <span class="right legend maplegend"></span><button class="mapcfg" data-map="1" title="Harita görünümü (eksen sınırları)"><svg><use href="#i-gear"/></svg></button></h3>
           <div class="chart fill" id="map1"></div>
         </div>
         <div class="card flexcol">
-          <h3>Kademe 2 haritası <span class="right legend maplegend"></span></h3>
+          <h3>Kademe 2 haritası <span class="right legend maplegend"></span><button class="mapcfg" data-map="2" title="Harita görünümü (eksen sınırları)"><svg><use href="#i-gear"/></svg></button></h3>
           <div class="chart fill" id="map2"></div>
         </div>
       </div>
@@ -252,6 +252,22 @@
     <div class="card"><h3>Son olaylar <span class="right muted tiny">en yeni üstte</span></h3><ul class="events" id="events"></ul></div>
   </section>
 </main>
+
+<div class="modal-bg hidden" id="map-modal">
+  <div class="modal" role="dialog" aria-labelledby="mpm-h">
+    <h2 id="mpm-h">Harita görünümü</h2>
+    <p id="mpm-desc"></p>
+    <div class="seg" id="mpm-mode"><button data-v="full">Tam harita</button><button data-v="focus">Odaklı</button><button data-v="fixed">Sabit</button></div>
+    <div class="mpm-grid mt" id="mpm-fixed">
+      <span></span><b class="muted tiny">Alt</b><b class="muted tiny">Üst</b>
+      <label for="mpm-x0">Debi [kg/s]</label><input type="number" id="mpm-x0" step="any"><input type="number" id="mpm-x1" step="any">
+      <label for="mpm-y0">PR (TT)</label><input type="number" id="mpm-y0" step="any"><input type="number" id="mpm-y1" step="any">
+    </div>
+    <label class="mpm-both mt"><input type="checkbox" id="mpm-both"> İki haritaya da uygula</label>
+    <div class="err-text" id="mpm-err"></div>
+    <div class="actions"><button class="btn" id="mpm-cancel">İptal</button><button class="btn primary" id="mpm-ok">Kaydet</button></div>
+  </div>
+</div>
 
 <div class="modal-bg hidden" id="ch-modal">
   <div class="modal wide" role="dialog" aria-labelledby="chm-h">

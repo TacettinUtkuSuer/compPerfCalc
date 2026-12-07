@@ -166,6 +166,16 @@ bozulmaz, debi ekseni 0'ın altına inmez ve haritanın altında nedeni yazılı
 (ör. "Geçersiz: Emiş basıncı 0 barA, tablo aralığı 0,05–29,7 barA"). İz, geçersizlik
 3 saniyeden uzun sürerse silinir; kısa kesintilerde kalır.
 
+Her haritanın sağ üstündeki **⚙** düğmesi görünümü ayarlar (sunucuda saklanır):
+
+| Görünüm | Davranış |
+|---|---|
+| **Tam harita** (varsayılan) | Tüm harita görünür; nokta dışarı çıkarsa eksen genişler |
+| **Odaklı** | Eksenler çalışma noktası ve son izin çevresine yakınlaşır, nokta kenara gelince kayar; geçerli nokta yoksa tam harita |
+| **Sabit** | Debi ve PR için alt/üst sınırları siz girersiniz; nokta dışarıda kalırsa haritada uyarı çıkar |
+
+"İki haritaya da uygula" ile aynı ayar diğer kademeye de verilir. Ayar varsayılan dışındaysa ⚙ mavi görünür.
+
 ### Akışkan tablosu (R1233zd(E))
 
 Buhar tablosu **0,05–29,7 barA** aralığını kapsar. Orijinal kodda aralık 0,35–12 barA idi.

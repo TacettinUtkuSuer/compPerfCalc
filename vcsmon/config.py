@@ -90,6 +90,7 @@ DEFAULTS = {
     },
     "ui": {"push_hz": 10},
     "charts": None,  # Grafikler sayfası düzeni (None = varsayılan düzen)
+    "maps": None,  # harita görünümü: {"1": {"mode": "full|focus|fixed", xmin, xmax, ymin, ymax}, "2": ...}
     "update_check": True,
 }
 
@@ -297,3 +298,30 @@ def validate_charts(body):
             c["ymin"], c["ymax"] = lo, hi
         out.append(c)
     return {"cols": cols, "window_s": win, "items": out}
+
+
+# ---------------------------------------------------------------- harita görünümü
+def validate_maps(body):
+    """Harita görünüm ayarlarını doğrula. None → varsayılan (tam harita)."""
+    if body is None:
+        return None
+    if not isinstance(body, dict):
+        raise ValueError("Geçersiz harita ayarı")
+    out = {}
+    for st in ("1", "2"):
+        it = body.get(st) or {"mode": "full"}
+        mode = it.get("mode", "full")
+        if mode not in ("full", "focus", "fixed"):
+            raise ValueError("Görünüm full, focus veya fixed olmalı")
+        c = {"mode": mode}
+        if mode == "fixed":
+            xmin, xmax, ymin, ymax = (float(it.get(k)) for k in ("xmin", "xmax", "ymin", "ymax"))
+            if not all(math.isfinite(v) for v in (xmin, xmax, ymin, ymax)):
+                raise ValueError("Sınırlar sayı olmalı")
+            if not (0 <= xmin < xmax):
+                raise ValueError(f"Kademe {st}: debi alt sınırı 0 veya üstü ve üst sınırdan küçük olmalı")
+            if not (0 <= ymin < ymax):
+                raise ValueError(f"Kademe {st}: PR alt sınırı 0 veya üstü ve üst sınırdan küçük olmalı")
+            c.update(xmin=xmin, xmax=xmax, ymin=ymin, ymax=ymax)
+        out[st] = c
+    return out

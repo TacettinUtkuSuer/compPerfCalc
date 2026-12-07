@@ -163,20 +163,44 @@
     }
     // point/trail yalnızca GEÇERLİ noktalardır (geçersiz sonuç haritayı etkilemez); msg: geçersizlik açıklaması
     set(point, trail, valid, info, msg) { this.point = point; this.trail = trail; this.valid = valid; this.info = info; this.msg = msg || ""; this.draw(); }
+    // görünüm: full (tam harita) | focus (çalışma noktasına odaklı) | fixed (kullanıcı sınırları)
+    setView(v) { this.view = v && v.mode ? v : { mode: "full" }; this.draw(); }
+    bounds() {
+      const v = this.view || { mode: "full" };
+      if (v.mode === "fixed" && v.xmax > v.xmin && v.ymax > v.ymin) {
+        const tx = niceTicks(v.xmin, v.xmax, 6), ty = niceTicks(v.ymin, v.ymax, 5);
+        const cut = (t, lo, hi) => ({ lo, hi, step: t.step, ticks: t.ticks.filter((x) => x >= lo - 1e-12 && x <= hi + 1e-12) });
+        return (this.last = { xt: cut(tx, v.xmin, v.xmax), yt: cut(ty, v.ymin, v.ymax) });
+      }
+      let { xmin, xmax, ymin, ymax } = this.base;
+      // geçerli noktalar (0 / geçersiz değerler ekseni etkilemez)
+      const pts = this.trail.concat(this.point ? [this.point] : []).filter(([x, y]) => x > 0 && y >= 1 && isFinite(x) && isFinite(y));
+      if (v.mode === "focus" && pts.length) {
+        let a = Infinity, b = -Infinity, c = Infinity, d = -Infinity;
+        for (const [x, y] of pts) { a = Math.min(a, x); b = Math.max(b, x); c = Math.min(c, y); d = Math.max(d, y); }
+        const fx = xmax - xmin, fy = ymax - ymin;
+        const sx = Math.max((b - a) * 3, fx * 0.3), sy = Math.max((d - c) * 3, fy * 0.3);
+        const cx = (a + b) / 2, cy = (c + d) / 2;
+        // pencere tam harita içinde kalsın; nokta harita dışındaysa onu da kapsasın
+        const lo = (cn, sp, mn, mx) => Math.min(Math.max(cn - sp / 2, mn), Math.max(mx - sp, mn));
+        let x0 = lo(cx, sx, xmin, xmax), y0 = lo(cy, sy, ymin, ymax);
+        x0 = Math.min(x0, a - sx * .1); y0 = Math.min(y0, c - sy * .1);
+        const x1 = Math.max(x0 + sx, b + sx * .1), y1 = Math.max(y0 + sy, d + sy * .1);
+        return (this.last = { xt: niceTicks(Math.max(0, x0), x1, 6), yt: niceTicks(Math.max(1, y0), y1, 5) });
+      }
+      for (const [x, y] of pts) { xmin = Math.min(xmin, x); xmax = Math.max(xmax, x); ymin = Math.min(ymin, y); ymax = Math.max(ymax, y); }
+      return (this.last = {
+        xt: niceTicks(Math.max(0, xmin - (xmax - xmin) * .03), xmax + (xmax - xmin) * .03, 6),
+        yt: niceTicks(Math.max(1, ymin - (ymax - ymin) * .05), ymax + (ymax - ymin) * .05, 5),
+      });
+    }
     draw() {
       if (!this.el.offsetParent) return;
       const C = colors(), col = C[this.color];
       const { ctx, w, h } = size(this.c, this.o.height);
       if (h < 60) return;
       ctx.clearRect(0, 0, w, h);
-      let { xmin, xmax, ymin, ymax } = this.base;
-      const pts = this.trail.concat(this.point ? [this.point] : []);
-      for (const [x, y] of pts) {
-        if (!(x > 0 && y >= 1 && isFinite(x) && isFinite(y))) continue;  // 0 / geçersiz değerler ekseni genişletmez
-        xmin = Math.min(xmin, x); xmax = Math.max(xmax, x); ymin = Math.min(ymin, y); ymax = Math.max(ymax, y);
-      }
-      const xt = niceTicks(Math.max(0, xmin - (xmax - xmin) * .03), xmax + (xmax - xmin) * .03, 6);
-      const yt = niceTicks(Math.max(1, ymin - (ymax - ymin) * .05), ymax + (ymax - ymin) * .05, 5);
+      const { xt, yt } = this.bounds();
       const pad = { l: 46, r: 46, t: 10, b: 38 };
       const pw = w - pad.l - pad.r, ph = h - pad.t - pad.b;
       const X = (v) => pad.l + ((v - xt.lo) / (xt.hi - xt.lo)) * pw;
@@ -211,7 +235,11 @@
       ctx.restore(); ctx.save();
       ctx.fillStyle = C.text3; ctx.font = `10px ${C.font}`; ctx.textAlign = "left"; ctx.textBaseline = "middle";
       const L = this.map.lines;
-      L.forEach((ln, i) => { if (i % 2 === 0 || i === L.length - 1) { const [x, y] = ln.points[ln.points.length - 1]; ctx.fillText(fmt(ln.rpm / 1000, 1) + "k", X(x) + 4, Y(y)); } });
+      L.forEach((ln, i) => {
+        if (!(i % 2 === 0 || i === L.length - 1)) return;
+        const [x, y] = ln.points[ln.points.length - 1], px = X(x), py = Y(y);
+        if (px >= pad.l && px <= pad.l + pw + 2 && py >= pad.t && py <= pad.t + ph) ctx.fillText(fmt(ln.rpm / 1000, 1) + "k", px + 4, py);
+      });
       ctx.beginPath(); ctx.rect(pad.l, pad.t, pw, ph); ctx.clip();
       // iz
       const n = this.trail.length;
@@ -232,13 +260,18 @@
       }
       ctx.restore();
       // geçersizlik bildirimi: nokta çizilmez, harita tam ve temiz kalır
-      if (!this.valid && this.msg) {
+      let note = !this.valid && this.msg ? this.msg : "", noteCol = C.critical;
+      if (!note && this.valid && this.point) {
+        const [x, y] = this.point;
+        if (x < xt.lo || x > xt.hi || y < yt.lo || y > yt.hi) { note = "Çalışma noktası görünüm dışında (⚙ ile sınırları değiştirin)"; noteCol = C.serious; }
+      }
+      if (note) {
         ctx.save(); ctx.font = `600 12.5px ${C.font}`; ctx.textAlign = "center"; ctx.textBaseline = "middle";
-        let t = this.msg; while (t.length > 8 && ctx.measureText(t).width + 26 > pw - 20) t = t.slice(0, -2).trimEnd() + "…";
+        let t = note; while (t.length > 8 && ctx.measureText(t).width + 26 > pw - 20) t = t.slice(0, -2).trimEnd() + "…";
         const tw = ctx.measureText(t).width + 26, bx = pad.l + pw - tw - 10, by = pad.t + ph - 38;
-        ctx.globalAlpha = .92; ctx.fillStyle = C.surface; ctx.strokeStyle = C.critical; ctx.lineWidth = 1.25;
+        ctx.globalAlpha = .92; ctx.fillStyle = C.surface; ctx.strokeStyle = noteCol; ctx.lineWidth = 1.25;
         ctx.beginPath(); ctx.roundRect(bx, by, tw, 28, 8); ctx.fill(); ctx.stroke(); ctx.globalAlpha = 1;
-        ctx.fillStyle = C.critical; ctx.fillText(t, bx + tw / 2, by + 14.5); ctx.restore();
+        ctx.fillStyle = noteCol; ctx.fillText(t, bx + tw / 2, by + 14.5); ctx.restore();
       }
       // ipucu
       if (this.hover) {

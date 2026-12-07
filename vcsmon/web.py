@@ -3,7 +3,7 @@
 * GET  /               → arayüz
 * GET  /api/stream     → canlı durum (Server-Sent Events)
 * GET  /api/state, /api/history, /api/map, /api/config, /api/info
-* POST /api/asv, /api/write, /api/config, /api/charts, /api/test, /api/stats/reset (X-VCS başlığı gerekir)
+* POST /api/asv, /api/write, /api/config, /api/charts, /api/maps, /api/test, /api/stats/reset (X-VCS başlığı gerekir)
 
 Parola yoktur: ağdaki herkes izleyebilir ve ayar değiştirebilir. Her değişiklik,
 yapan bilgisayarın IP adresiyle Olaylar listesine yazılır.
@@ -21,7 +21,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 from . import __version__
-from .config import INPUTS, OUTPUTS, ConfigStore, validate_charts, validate_patch
+from .config import INPUTS, OUTPUTS, ConfigStore, validate_charts, validate_maps, validate_patch
 from .engine import HIST_FIELDS, Engine
 from .mapdata import maps
 
@@ -281,6 +281,15 @@ class _Handler(BaseHTTPRequestHandler):
                 return self._err(400, str(e))
             a.store.update({"charts": charts})
             return self._ok({"charts": a.store.get("charts")})
+        if path == "/api/maps":
+            try:
+                maps = validate_maps(body.get("maps"))
+            except (ValueError, TypeError, AttributeError) as e:
+                return self._err(400, str(e))
+            a.store.update({"maps": None})  # sözlükler birleştirilmesin: tamamen değiştir
+            if maps is not None:
+                a.store.update({"maps": maps})
+            return self._ok({"maps": a.store.get("maps")})
         if path == "/api/test":
             return self._ok(a.engine.test_connection())
         if path == "/api/stats/reset":

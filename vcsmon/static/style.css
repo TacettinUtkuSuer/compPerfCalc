@@ -409,3 +409,18 @@ html.fitmode .charts { grid-template-columns: repeat(var(--cols, 2), minmax(0, 1
 .serieslist label { overflow: hidden; min-width: 0; }
 .serieslist label .nm { overflow: hidden; text-overflow: ellipsis; min-width: 0; }
 #view-charts.editing .charts .card h3 .legend { display: none; }
+
+/* harita görünüm ayarı */
+.mapcfg { margin-left: 8px; width: 26px; height: 26px; flex: none; border-radius: 7px; border: 1px solid var(--border); background: var(--surface-2);
+  color: var(--text-secondary); display: grid; place-items: center; cursor: pointer; padding: 0; }
+.mapcfg svg { width: 13px; height: 13px; }
+.mapcfg:hover { color: var(--text-primary); border-color: var(--border-strong); }
+.mapcfg.on { color: var(--accent); border-color: color-mix(in srgb, var(--accent) 50%, transparent); }
+.maps .card h3 { display: flex; align-items: center; }
+.maps .card h3 .legend { margin-left: auto; }
+.mpm-grid { display: grid; grid-template-columns: auto 1fr 1fr; gap: 8px 10px; align-items: center; }
+.mpm-grid label { font-size: 13px; color: var(--text-secondary); }
+.mpm-grid input { width: 100%; box-sizing: border-box; }
+.mpm-grid.off { opacity: .4; pointer-events: none; }
+.mpm-both { display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--text-secondary); cursor: pointer; }
+#map-modal .modal { width: min(440px, 100%); }

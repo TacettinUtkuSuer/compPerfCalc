@@ -371,6 +371,58 @@
     closeEditor(); setCharts(CH, true);
   };
 
+  /* ------------------------------------------------------------------ harita görünümü (eksen sınırları)
+     Sunucuda saklanır (config.json → maps): tüm bilgisayarlarda aynı. */
+  let MAPV = { 1: { mode: "full" }, 2: { mode: "full" } }, mpIdx = 1, mpMode = "full";
+  const MAP_DESC = {
+    full: "Tüm harita görünür. Nokta harita dışına çıkarsa eksen onu da kapsayacak kadar genişler.",
+    focus: "Eksenler çalışma noktası ve son izin çevresine yakınlaşır; nokta kenara gelince pencere kayar. Geçerli nokta yoksa tam harita gösterilir.",
+    fixed: "Eksen sınırlarını siz belirlersiniz. Nokta bu aralığın dışına çıkarsa haritada uyarı görünür.",
+  };
+  function applyMapViews() {
+    maps.forEach((m, k) => m.setView(MAPV[k + 1] || MAPV[String(k + 1)]));
+    $$(".mapcfg").forEach((b) => { const v = MAPV[b.dataset.map]; b.classList.toggle("on", !!v && v.mode !== "full"); });
+  }
+  function setMapMode(v) {
+    mpMode = v; $$("#mpm-mode button").forEach((b) => b.classList.toggle("active", b.dataset.v === v));
+    $("#mpm-desc").textContent = MAP_DESC[v]; $("#mpm-fixed").classList.toggle("off", v !== "fixed");
+  }
+  $$(".mapcfg").forEach((b) => (b.onclick = () => {
+    mpIdx = +b.dataset.map; const v = MAPV[mpIdx] || { mode: "full" }, m = maps[mpIdx - 1];
+    $("#mpm-h").textContent = `Kademe ${mpIdx} haritası — görünüm`;
+    // sabit sınırlar: kayıtlı değerler, yoksa şu anki görünüm
+    const cur = m && m.last, r4 = (x) => +(+x).toFixed(4);
+    const f = v.mode === "fixed" ? v : cur ? { xmin: cur.xt.lo, xmax: cur.xt.hi, ymin: cur.yt.lo, ymax: cur.yt.hi } : {};
+    $("#mpm-x0").value = f.xmin != null ? r4(f.xmin) : ""; $("#mpm-x1").value = f.xmax != null ? r4(f.xmax) : "";
+    $("#mpm-y0").value = f.ymin != null ? r4(f.ymin) : ""; $("#mpm-y1").value = f.ymax != null ? r4(f.ymax) : "";
+    $("#mpm-both").checked = false; $("#mpm-err").textContent = "";
+    setMapMode(v.mode || "full"); $("#map-modal").classList.remove("hidden");
+  }));
+  $$("#mpm-mode button").forEach((b) => (b.onclick = () => setMapMode(b.dataset.v)));
+  const closeMap = () => $("#map-modal").classList.add("hidden");
+  $("#mpm-cancel").onclick = closeMap;
+  $("#map-modal").addEventListener("mousedown", (e) => { if (e.target.id === "map-modal") closeMap(); });
+  document.addEventListener("keydown", (e) => { if (e.key === "Escape" && !$("#map-modal").classList.contains("hidden")) closeMap(); });
+  $("#mpm-ok").onclick = () => act(async () => {
+    const err = (t) => ($("#mpm-err").textContent = t);
+    const v = { mode: mpMode };
+    if (mpMode === "fixed") {
+      const n = (id) => parseFloat($(id).value);
+      Object.assign(v, { xmin: n("#mpm-x0"), xmax: n("#mpm-x1"), ymin: n("#mpm-y0"), ymax: n("#mpm-y1") });
+      if (![v.xmin, v.xmax, v.ymin, v.ymax].every(isFinite)) return err("Dört sınırı da girin");
+      if (!(v.xmin >= 0 && v.xmin < v.xmax)) return err("Debi: alt sınır 0 veya üstü ve üst sınırdan küçük olmalı");
+      if (!(v.ymin >= 0 && v.ymin < v.ymax)) return err("PR: alt sınır 0 veya üstü ve üst sınırdan küçük olmalı");
+    }
+    const next = { 1: MAPV[1] || { mode: "full" }, 2: MAPV[2] || { mode: "full" } };
+    next[mpIdx] = v;
+    if ($("#mpm-both").checked) next[mpIdx === 1 ? 2 : 1] = { ...v };
+    try {
+      const r = await api("/api/maps", { maps: next });
+      MAPV = r.maps || { 1: { mode: "full" }, 2: { mode: "full" } };
+    } catch (e) { return err(e.message); }
+    applyMapViews(); closeMap(); toast("Harita görünümü kaydedildi", "ok");
+  });
+
   /* ------------------------------------------------------------------ performans */
   function renderPerf() {
     const st = S.st; if (!st) return; const s = st.stats;
@@ -469,6 +521,7 @@
   /* ------------------------------------------------------------------ başlangıç */
   async function loadConfig() {
     const d = await api("/api/config"); S.cfg = d.config; S.meta = { inputs: d.inputs, outputs: d.outputs }; fillSettings();
+    MAPV = d.config.maps || { 1: { mode: "full" }, 2: { mode: "full" } }; applyMapViews();
     const c = d.config.charts; CH = c && c.items && c.items.every((it) => it.keys.every((k) => FIELDS[k])) ? clone(c) : clone(DEFAULT_CHARTS);
   }
   async function loadInfo() {
@@ -491,6 +544,7 @@
     h.fields.forEach((f, i) => (S.idx[f] = i)); S.hist = h.rows; S.map = mp;
     $$(".maplegend").forEach((el, k) => (el.innerHTML = `<span><i class="pt" style="background:var(--series-${k + 1})"></i>Nokta</span><span><i class="l-safe"></i>Güvenli</span><span><i class="l-check"></i>Kontrol</span><span><i class="l-surge"></i>Pompaj</span>`));
     maps = [new MapChart($("#map1"), mp["1"], "--series-1", { height: "fill" }), new MapChart($("#map2"), mp["2"], "--series-2", { height: "fill" })];
+    applyMapViews();
     buildCharts();
     const fromHash = () => { const v = location.hash.slice(1); if (["panel", "charts", "perf", "settings", "events"].includes(v)) showView(v); };
     window.addEventListener("hashchange", fromHash); fromHash();
