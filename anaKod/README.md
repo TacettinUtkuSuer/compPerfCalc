@@ -81,3 +81,7 @@ Python ASV=0 ile PLC inASVClosed=TRUE aynı durumu ifade eder.
 Python ve PLC otomatik bağlı değildir. ADS ve gerçek sensör eşlemesi yoktur.
 İki uygulama da yalnızca izleme içindir. Vana veya kompresör komutu üretmez.
 PLC kaynakları hedefte derlenmemiş ve CX2062 üzerinde zamanlanmamıştır.
+
+EK NOT
+
+Bu kodu çalıştırmak istiyorum. Sonrasında değişiklikler yapılacak ama hiçbir zaman bu klasörde değişiklik yapma referans olarak orjinal hep kalsın.
