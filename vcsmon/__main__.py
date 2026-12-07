@@ -34,7 +34,18 @@ def _run_foreground(port, sim):
     return 0
 
 
+def _utf8_console():
+    """Çıktı bir dosyaya/boruya yönlendirildiğinde Windows cp1252 kullanır ve Türkçe
+    karakterlerde hata verir; çıktıyı UTF-8'e sabitle."""
+    for stream in (sys.stdout, sys.stderr):
+        try:
+            stream.reconfigure(encoding="utf-8", errors="replace")
+        except (AttributeError, ValueError, OSError):
+            pass
+
+
 def main(argv=None) -> int:
+    _utf8_console()
     argv = list(sys.argv[1:] if argv is None else argv)
     frozen = getattr(sys, "frozen", False)
     if not argv:
