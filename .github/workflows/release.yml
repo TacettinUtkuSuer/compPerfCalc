@@ -43,13 +43,25 @@ jobs:
       - name: Sürüm
         id: ver
         shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
-          VER=$(python tools/make_version.py ${{ github.run_number }})
+          # Son numara = bu commit'e kadarki commit sayısı. Çalıştırma sayacı değildir; iptal edilen
+          # veya yinelenen çalıştırmalar numarayı etkilemez, her commit sürümü 1 artırır.
+          N=$(git rev-list --count HEAD)
+          VER=$(python tools/make_version.py "$N")
           echo "version=$VER" >> "$GITHUB_OUTPUT"
           echo "Sürüm: $VER"
+          # aynı kod için ikinci çalıştırma (elle + otomatik): sürüm zaten yayınlandıysa ağır adımları atla
+          if gh release view "v$VER" >/dev/null 2>&1; then
+            echo "exists=true" >> "$GITHUB_OUTPUT"
+            echo "::notice::v$VER zaten yayınlanmış; derleme ve yayın atlandı."
+          fi
       - name: Simge
+        if: steps.ver.outputs.exists != 'true'
         run: python tools/make_icon.py
       - name: PyInstaller
+        if: steps.ver.outputs.exists != 'true'
         shell: bash
         run: |
           pyinstaller --noconfirm --clean --onefile --console \
@@ -63,6 +75,7 @@ jobs:
             --collect-submodules vcsmon \
             vcsmon_entry.py
       - name: Duman testi - servis olarak kur, çalıştır, kaldır
+        if: steps.ver.outputs.exists != 'true'
         shell: pwsh
         run: |
           $ErrorActionPreference = "Stop"
@@ -92,6 +105,7 @@ jobs:
           if ($LASTEXITCODE -eq 0) { throw "Servis kaldırılamadı" }
           exit 0
       - name: Release
+        if: steps.ver.outputs.exists != 'true'
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}

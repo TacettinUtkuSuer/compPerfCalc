@@ -220,8 +220,11 @@ protokolünü pyads test sunucusuyla dener (Linux).
 
 ### Sürümleme
 
-`VERSION` dosyasında ana ve ara sürüm durur (ör. `1.0`). Yama numarası GitHub
-Actions çalıştırma numarasıdır, örneğin `1.0.12`. Büyük bir değişiklikte
-`VERSION` dosyasını `1.1` veya `2.0` yapmak yeterlidir.
+`VERSION` dosyasında ana ve ara sürüm durur (ör. `1.0`). Yama numarası, o sürümün
+dayandığı commit'e kadar `main`'deki **commit sayısıdır**, örneğin `1.0.14`.
+Böylece iptal edilen veya yinelenen derlemeler numarayı etkilemez; her commit sürümü
+bir artırır. Aynı commit için ikinci bir derleme başlarsa sürüm zaten yayınlanmış
+olduğundan atlanır. Büyük bir değişiklikte `VERSION` dosyasını `1.1` veya `2.0`
+yapmak yeterlidir.
 
 > İzleme amaçlıdır. Vana veya kompresör komutu üretmez, güvenlik kararı vermez.

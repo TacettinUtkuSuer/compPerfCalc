@@ -1,7 +1,8 @@
 """Sürüm numarasını üretir ve exe'ye gömülecek dosyaları yazar.
 
 Kullanım: python tools/make_version.py <build_no>
-  * VERSION dosyasındaki ana.ara sürüme build numarası eklenir (ör. 1.0 + 7 → 1.0.7)
+  * VERSION dosyasındaki ana.ara sürüme build numarası eklenir (ör. 1.0 + 7 → 1.0.7).
+    CI'da build numarası main'deki commit sayısıdır (git rev-list --count HEAD).
   * vcsmon/_version.py güncellenir (web arayüzünde görünen sürüm)
   * build/version_info.txt üretilir (Windows dosya özelliklerindeki sürüm)
 Çıktı: sürüm numarası (stdout).
