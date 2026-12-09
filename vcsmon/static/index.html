@@ -23,6 +23,11 @@
   <symbol id="i-gear" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3.2" fill="none" stroke="currentColor" stroke-width="2.2"/><path fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" d="M12 2.5v3M12 18.5v3M2.5 12h3M18.5 12h3M5.3 5.3l2.1 2.1M16.6 16.6l2.1 2.1M5.3 18.7l2.1-2.1M16.6 7.4l2.1-2.1"/></symbol>
   <symbol id="i-left" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" d="M15 5l-7 7 7 7"/></symbol>
   <symbol id="i-right" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" d="M9 5l7 7-7 7"/></symbol>
+  <symbol id="i-pause" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" d="M8 5v14M16 5v14"/></symbol>
+  <symbol id="i-stop" viewBox="0 0 24 24"><rect x="6" y="6" width="12" height="12" rx="2" fill="currentColor"/></symbol>
+  <symbol id="i-down" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" d="M12 4v11m-5-5 5 5 5-5M5 20h14"/></symbol>
+  <symbol id="i-trash" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" d="M4 7h16M10 11v6m4-6v6M6 7l1 13h10l1-13M9 7V4h6v3"/></symbol>
+  <symbol id="i-note" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" d="M5 3h10l4 4v14H5zM9 11h6m-6 4h6"/></symbol>
   <symbol id="i-wave" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" d="M2 12c2.5-5 5-5 7.5 0s5 5 7.5 0 3.5-3 5-2"/></symbol>
 </svg>
 
@@ -30,7 +35,7 @@
 <header class="topbar">
   <div class="brand">
     <svg viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="9" fill="#338ced"/><path d="M7 22c3-1 5-4 7-8s4-6 7-6 4 1 4 1" fill="none" stroke="#fff" stroke-width="2.6" stroke-linecap="round"/><circle cx="20" cy="15" r="3.2" fill="#e76624" stroke="#fff" stroke-width="1.6"/></svg>
-    VCS Monitor
+    <span class="bname">VCS Monitor</span>
     <span class="chip num" id="ver">v…</span>
     <a class="chip update hidden" id="upd" target="_blank" rel="noopener">Yeni sürüm</a>
   </div>
@@ -38,10 +43,23 @@
     <button class="tab active" data-view="panel">Panel</button>
     <button class="tab" data-view="charts">Grafikler</button>
     <button class="tab" data-view="perf">Performans</button>
+    <button class="tab" data-view="recs">Kayıtlar</button>
     <button class="tab" data-view="settings">Ayarlar</button>
     <button class="tab" data-view="events">Olaylar</button>
   </nav>
   <div class="spacer"></div>
+  <div class="recbox" id="recbox">
+    <button class="recbtn" id="rec-btn" title="Kaydı başlat — değerler kayıt klasörüne yazılır"><span class="recdot"></span><span id="rec-lbl">Kayıt</span></button>
+    <span class="notewrap hidden" id="notewrap"><input type="text" class="rec-note" id="rec-note" maxlength="500" placeholder="Not yaz, Enter…" title="Not, yazmaya başladığınız ana iliştirilir. Enter: kaydet, Esc: vazgeç" autocomplete="off"></span>
+    <div class="rec-pop hidden" id="rec-pop" role="dialog">
+      <div class="rp-head"><span class="recdot on"></span><b>Kayıt sürüyor</b><span class="muted tiny num" id="rp-rate"></span></div>
+      <label class="muted tiny" for="rp-name">Kayıt adı</label>
+      <input type="text" id="rp-name" maxlength="80" autocomplete="off">
+      <dl class="kv" id="rp-kv"></dl>
+      <div class="notice warn hidden" id="rp-drop"><svg><use href="#i-alert"/></svg><div></div></div>
+      <div class="actions"><button class="btn sm" id="rp-list">Kayıtlar</button><button class="btn sm danger" id="rp-stop"><svg><use href="#i-stop"/></svg>Kaydı durdur</button></div>
+    </div>
+  </div>
   <span class="pill" id="pill-conn" title="PLC bağlantısı"><span class="dot"></span><span>Bağlanıyor…</span></span>
   <span class="pill" id="pill-write" title="PLC'ye yazma"><span class="dot"></span><span>Yazma</span></span>
   <div class="zoom" title="Yazı ve ekran boyutu (yalnızca bu tarayıcıda saklanır)">
@@ -49,6 +67,20 @@
   </div>
   <button class="iconbtn" id="theme" title="Tema"><svg><use href="#i-sun"/></svg></button>
 </header>
+
+<div class="replaybar hidden" id="replaybar">
+  <span class="rb-tag"><svg><use href="#i-play"/></svg>Kayıt oynatılıyor</span>
+  <b class="rb-name clip" id="rb-name"></b>
+  <button class="iconbtn sm" id="rb-play" title="Oynat / duraklat (boşluk)"><svg><use href="#i-play"/></svg></button>
+  <div class="seg sm" id="rb-speed" title="Oynatma hızı"><button data-v="1" class="active">1×</button><button data-v="2">2×</button><button data-v="10">10×</button><button data-v="60">60×</button></div>
+  <span class="num rb-time" id="rb-time">—</span>
+  <div class="rb-track" id="rb-track" title="Tıklayarak / sürükleyerek konuma gidin. Çizgi rengi: hesap durumu">
+    <canvas id="rb-strip"></canvas><div class="rb-marks" id="rb-marks"></div><div class="rb-cursor" id="rb-cursor"></div>
+  </div>
+  <span class="rb-note muted clip" id="rb-note"></span>
+  <button class="btn sm" id="rb-addnote" title="Bu ana not ekle"><svg><use href="#i-note"/></svg>Not</button>
+  <button class="btn sm primary" id="rb-exit" title="Canlı görünüme dön (Esc)">Canlıya dön</button>
+</div>
 
 <main>
   <!-- ============================================================ PANEL -->
@@ -142,7 +174,7 @@
   <section class="view fit" id="view-charts">
     <div class="toolbar">
       <div class="seg" id="win" title="Zaman penceresi">
-        <button data-s="60" class="active">1 dk</button><button data-s="300">5 dk</button><button data-s="600">10 dk</button>
+        <button data-s="60" class="active">1 dk</button><button data-s="300">5 dk</button><button data-s="600">10 dk</button><button data-s="0" class="rp-only" title="Kaydın tamamı (seyreltilmiş)">Tümü</button>
       </div>
       <span class="muted tiny">Sütun</span>
       <div class="seg" id="cols" title="Sütun sayısı">
@@ -182,6 +214,23 @@
       </div>
     </div>
     <div class="card mt"><h3>Çözüm süresi geçmişi</h3><div class="chart" id="perf-chart"></div></div>
+  </section>
+
+  <!-- ============================================================ KAYITLAR -->
+  <section class="view" id="view-recs">
+    <div class="card">
+      <h3>Kayıtlar <span class="muted" id="recs-sum" style="font-weight:500"></span>
+        <span class="right row"><button class="btn sm" id="recs-old"><svg><use href="#i-trash"/></svg>Eski kayıtları sil…</button></span></h3>
+      <table class="rtable"><thead><tr><th>Ad</th><th>Başlangıç</th><th class="r">Süre</th><th class="r">Boyut</th><th class="r">Not</th><th></th></tr></thead>
+        <tbody id="recs-body"></tbody></table>
+      <div class="muted tiny mt" id="recs-dir"></div>
+    </div>
+    <div class="notice mt"><svg><use href="#i-info"/></svg><div>
+      Her kayıt bir klasördür: <span class="mono">veri.csv</span> (her satır bir an; Türkçe başlıklar ve birimler, ondalık ayırıcı nokta),
+      <span class="mono">notlar.csv</span> ve <span class="mono">bilgi.json</span>. Dosyalar Not Defteri, Excel, Python vb. ile doğrudan açılabilir.
+      Türkçe Excel'de sütunların doğru ayrılması için <b>Excel</b> düğmesiyle indirin. Boş hücre, o anda değer olmadığını (bağlantı yok / hesap geçersiz) gösterir; nedeni <i>Neden</i> sütunundadır.
+      Kayıtlar kendiliğinden silinmez.
+    </div></div>
   </section>
 
   <!-- ============================================================ AYARLAR -->
@@ -238,6 +287,17 @@
       <div class="row mt"><button class="tgl" id="s-upd" role="switch"></button><div><b>Yeni sürüm kontrolü</b><div class="muted tiny">İnternet varsa GitHub'daki son sürüm kontrol edilir.</div></div></div>
     </div>
 
+    <div class="section-title">Kayıt</div>
+    <div class="card">
+      <div class="grid g3">
+        <div class="field"><label>Kayıt hızı</label>
+          <div class="seg" id="s-rate"><button data-v="0">Her çevrim</button><button data-v="20">20 Hz</button><button data-v="10">10 Hz</button><button data-v="5">5 Hz</button><button data-v="2">2 Hz</button><button data-v="1">1 Hz</button></div>
+          <span class="help" id="s-rate-help"></span></div>
+        <div class="field" style="grid-column: span 2"><label for="s-recdir">Kayıt klasörü</label><input type="text" class="mono" id="s-recdir" placeholder="boş = ayar klasörü\kayitlar">
+          <span class="help" id="s-recdir-help">Tam yol (ör. <span class="mono">D:\VCS Kayitlari</span>). Değişiklik bir sonraki kayıttan itibaren geçerlidir; eski kayıtlar taşınmaz.</span></div>
+      </div>
+    </div>
+
     <div class="savebar hidden" id="savebar">
       <span class="muted">Kaydedilmemiş değişiklikler var</span><span class="spacer"></span>
       <button class="btn" id="revert">Geri al</button><button class="btn primary" id="save">Kaydet</button>
@@ -252,6 +312,25 @@
     <div class="card"><h3>Son olaylar <span class="right muted tiny">en yeni üstte</span></h3><ul class="events" id="events"></ul></div>
   </section>
 </main>
+
+<div class="modal-bg hidden" id="notes-modal">
+  <div class="modal wide" role="dialog" aria-labelledby="nm-h">
+    <h2 id="nm-h">Notlar</h2>
+    <p>Metne tıklayıp düzeltin (Enter veya dışarı tıklayınca kaydedilir). Zamana tıklayınca kayıt o andan oynatılır.</p>
+    <div class="notelist" id="nm-list"></div>
+    <div class="actions"><button class="btn" id="nm-close">Kapat</button></div>
+  </div>
+</div>
+
+<div class="modal-bg hidden" id="old-modal">
+  <div class="modal wide" role="dialog" aria-labelledby="om-h">
+    <h2 id="om-h">Eski kayıtları sil</h2>
+    <div class="row"><label for="om-days">Başlangıcı</label><input type="number" id="om-days" min="1" max="3650" value="30" style="width:90px"><span>günden eski kayıtlar</span></div>
+    <div class="oldlist mt" id="om-list"></div>
+    <div class="err-text" id="om-err"></div>
+    <div class="actions"><button class="btn" id="om-cancel">Vazgeç</button><button class="btn danger" id="om-ok">Sil</button></div>
+  </div>
+</div>
 
 <div class="modal-bg hidden" id="map-modal">
   <div class="modal" role="dialog" aria-labelledby="mpm-h">

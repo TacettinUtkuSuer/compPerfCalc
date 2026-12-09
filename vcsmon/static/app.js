@@ -35,7 +35,9 @@
     sim: "PLC kullanılmaz; arayüzü denemek içindir.",
   };
 
-  const S = { cfg: null, meta: null, hist: [], idx: {}, map: null, st: null, info: null, win: 60, dirty: false };
+  // st: ekranda gösterilen durum (canlı ya da oynatılan kayıt), live: sunucudan gelen son canlı durum
+  const S = { cfg: null, meta: null, hist: [], idx: {}, map: null, st: null, live: null, info: null, win: 60, dirty: false };
+  let RP = null;  // kayıt oynatma durumu (null = canlı)
 
   /* ------------------------------------------------------------------ ağ */
   async function api(path, body) {
@@ -56,13 +58,14 @@
   function applyThemeIcon() { $("#theme use").setAttribute("href", document.documentElement.dataset.theme === "light" ? "#i-moon" : "#i-sun"); }
   $("#theme").onclick = () => {
     const t = document.documentElement.dataset.theme === "light" ? "dark" : "light";
-    document.documentElement.dataset.theme = t; localStorage.setItem("vcs-theme", t); resetColors(); applyThemeIcon(); redrawAll();
+    document.documentElement.dataset.theme = t; localStorage.setItem("vcs-theme", t); resetColors(); applyThemeIcon(); redrawAll(); if (RP) drawStrip();
   };
   applyThemeIcon();
   function showView(v) {
     $$(".tab").forEach((b) => b.classList.toggle("active", b.dataset.view === v));
     $$(".view").forEach((s) => s.classList.toggle("active", s.id === "view-" + v));
     history.replaceState(null, "", "#" + v);
+    if (v === "recs") loadRecs();
     if (window.VCSFit) window.VCSFit.apply();
     requestAnimationFrame(redrawAll);
   }
@@ -70,8 +73,8 @@
 
   /* ------------------------------------------------------------------ ASV & yazma */
   $("#asv").onclick = () => act(async () => {
-    const r = await api("/api/asv", { asv: S.st && S.st.asv ? 0 : 1 });
-    if (S.st) S.st.asv = r.asv; renderAsv(r.asv);
+    const r = await api("/api/asv", { asv: S.live && S.live.asv ? 0 : 1 });
+    if (S.live) S.live.asv = r.asv; renderAsv(r.asv);
   });
   function renderAsv(v) {
     const sw = $("#asv"); sw.classList.toggle("on", !!v); sw.setAttribute("aria-checked", v ? "true" : "false");
@@ -79,9 +82,9 @@
     $("#asv-desc").textContent = v ? "Yalnızca eğilim" : "Tam hesap yapılır";
   }
   $("#write-tgl").onclick = () => act(async () => {
-    const en = !(S.st && S.st.write.enabled);
+    const en = !(S.live && S.live.write.enabled);
     if (en && !confirm("PLC'ye yazma açılsın mı?\n\nHesaplanan değerler, Ayarlar sayfasındaki çıktı değişkenlerine her çevrimde yazılacak.")) return;
-    const r = await api("/api/write", { enabled: en }); if (S.st) S.st.write.enabled = r.enabled; renderWrite(S.st);
+    const r = await api("/api/write", { enabled: en }); if (S.live) S.live.write.enabled = r.enabled; renderWrite(S.live);
   });
   function renderWrite(st) {
     const w = st.write, on = w.enabled;
@@ -137,16 +140,33 @@
     }
   }
   function render(st) {
-    S.st = st;
+    S.live = st;
+    renderTop(st);
+    if (!RP) renderData(st);
+    scheduleDraw();
+  }
+  // her zaman canlı: bağlantı, ASV/yazma, kayıt düğmesi, olaylar, canlı geçmiş
+  function renderTop(st) {
     $("#ver").textContent = "v" + st.version;
     const c = st.conn, pc = $("#pill-conn");
     let cdot = "critical", ctext = "Bağlantı yok";
     if (c.connected && c.plc_state === "RUN") {
       cdot = "good"; ctext = c.mode === "sim" ? "Simülasyon" : c.mode === "simads" ? "Simülasyon → PLC " + c.target : "PLC · " + c.target;
     } else if (c.connected) { cdot = "warning"; ctext = "PLC " + (c.plc_state || "?"); }
-    pc.querySelector(".dot").className = "dot " + cdot; pc.lastElementChild.textContent = ctext; pc.title = c.error || c.target;
-    renderAsv(st.asv); renderWrite(st);
-    // durum
+    pc.querySelector(".dot").className = "dot " + cdot; pc.title = c.error || c.target;
+    if (pc.lastElementChild.textContent !== ctext) { pc.lastElementChild.textContent = ctext; requestAnimationFrame(fitTopbar); }
+    renderAsv(st.asv); renderWrite(st); renderRec(st.rec);
+    if (st.hist && (!S.hist.length || st.hist[0] > S.hist[S.hist.length - 1][0])) {
+      S.hist.push(st.hist);
+      if (S.hist.length > 6000) S.hist.splice(0, S.hist.length - 6000);
+    }
+    renderEvents(st.events);
+    if (!S.fitted && window.VCSFit) { S.fitted = true; requestAnimationFrame(() => window.VCSFit.apply()); }
+  }
+  // hesap durumu, değerler, girdiler (canlı ya da kayıttan)
+  function renderData(st) {
+    S.st = st;
+    const c = st.conn;
     const q = QUALITY[st.quality] || QUALITY.offline, r = st.result;
     let label = q[2];
     if (st.quality === "offline") label = !c.connected ? "Bağlantı yok" : c.plc_state !== "RUN" ? "PLC çalışmıyor" : "Hesap bekleniyor";
@@ -157,8 +177,9 @@
     else if (r && r.Reason) reason = reasonText(r.Reason);
     const re = $("#st-reason"); re.textContent = reason; re.title = reason;
     const MODE = { TRACK: "Takip", FULL: "Tam arama", ASV: "ASV açık" };
-    $("#st-mode").textContent = (r ? `${MODE[r.Solve_Mode] || r.Solve_Mode} · ${fmt(r.Solve_ms, 1)} ms` : "") + (st.stats.hz ? ` · ${fmt(st.stats.hz, 0)} Hz` : "");
-    renderCodes(r ? r.Status.split("|").filter((x) => x !== "OK").map((k) => STATUS_TR[k] || k) : []);
+    $("#st-mode").textContent = st.replay ? `Kayıt · ${clock(st.t)} · ASV ${st.asv ? 1 : 0}` :
+      (r ? `${MODE[r.Solve_Mode] || r.Solve_Mode} · ${fmt(r.Solve_ms, 1)} ms` : "") + (st.stats.hz ? ` · ${fmt(st.stats.hz, 0)} Hz` : "");
+    renderCodes(r && r.Status ? r.Status.split("|").filter((x) => x && x !== "OK").map((k) => STATUS_TR[k] || k) : []);
     const ok = r && r.Current;
     $("#st-kv").innerHTML = [["Çözüm sayısı", r ? fmt(r.Root_Count, 0) : "—"], ["Yatak payı (bleed)", ok ? fmt(r.Bleed_pct, 2) + " %" : "—"],
       ["Emiş kızgınlığı", ok ? fmt(r.SH_suc_K, 1) + " K" : "—"],
@@ -181,14 +202,7 @@
       const el = $("#in-" + m.key); if (!el) return;
       el.firstChild.nodeValue = fmt(ins[m.key], m.key === "RPM" ? 0 : m.unit === "°C" ? 2 : 4);
     });
-    $("#frozen").textContent = st.frozen_s >= 3 ? `${fmt(st.frozen_s, 0)} sn'dir değişmiyor` : c.mode !== "ads" ? "simülasyon" : "";
-    if (st.hist && (!S.hist.length || st.hist[0] > S.hist[S.hist.length - 1][0])) {
-      S.hist.push(st.hist);
-      if (S.hist.length > 6000) S.hist.splice(0, S.hist.length - 6000);
-    }
-    renderEvents(st.events);
-    if (!S.fitted && window.VCSFit) { S.fitted = true; requestAnimationFrame(() => window.VCSFit.apply()); }
-    scheduleDraw();
+    $("#frozen").textContent = st.replay ? "kayıttan" : st.frozen_s >= 3 ? `${fmt(st.frozen_s, 0)} sn'dir değişmiyor` : c.mode !== "ads" ? "simülasyon" : "";
   }
 
   /* ------------------------------------------------------------------ çizim */
@@ -196,9 +210,10 @@
   function scheduleDraw() { if (!drawPending) { drawPending = true; requestAnimationFrame(() => { drawPending = false; redrawAll(); }); } }
   function sliceFrom(t0) { let lo = 0; while (lo < S.hist.length && S.hist[lo][0] < t0) lo++; return S.hist.slice(lo); }
   function redrawAll() {
-    const view = ($(".view.active") || {}).id, now = Date.now(), I = S.idx;
+    const view = ($(".view.active") || {}).id, now = RP ? RP.start + RP.cur * 1000 : Date.now(), I = RP ? RP.idx : S.idx;
+    const slice = (t0) => (RP ? rpSlice(t0, now) : sliceFrom(t0));
     if (view === "view-panel") {
-      const recent = sliceFrom(now - 60000);
+      const recent = slice(now - 60000);
       $$("canvas[data-spark]").forEach((cv) => spark(cv, recent.map((r) => r[I[cv.dataset.spark]]), cv.dataset.spark.endsWith("1") ? "--series-1" : "--series-2"));
       const r = S.st && S.st.result, valid = S.st && ["valid", "warning", "trend"].includes(S.st.quality);
       maps.forEach((m, k) => {
@@ -218,14 +233,16 @@
         m.set(pt, trail, ok, info, why);
       });
     } else if (view === "view-charts") {
-      const t0 = now - S.win * 1000, rows = sliceFrom(t0);
+      if (RP && !S.win) { const t1 = RP.start + RP.dur * 1000; tcharts.forEach((c) => c.set(RP.ov, I, RP.start, t1)); return; }
+      const t0 = now - (S.win || 60) * 1000, rows = slice(t0);
       tcharts.forEach((c) => c.set(rows, I, t0, now));
     } else if (view === "view-perf") {
       renderPerf();
-      if (perfChart) perfChart.set(sliceFrom(now - 300000), I, now - 300000, now);
+      const ln = Date.now();
+      if (perfChart) perfChart.set(sliceFrom(ln - 300000), S.idx, ln - 300000, ln);
     }
   }
-  window.addEventListener("resize", scheduleDraw);
+  window.addEventListener("resize", () => { scheduleDraw(); if (RP) { drawStrip(); updateBar(); } });
   window.addEventListener("vcs-fit", () => { lastCodes = null; scheduleDraw(); });
   $("#zoom-out").onclick = () => window.VCSFit.step(-1);
   $("#zoom-in").onclick = () => window.VCSFit.step(1);
@@ -315,7 +332,10 @@
     } else return;
     setCharts(CH, true);
   }
-  $$("#win button").forEach((b) => (b.onclick = () => { CH.window_s = +b.dataset.s; setCharts(CH, true); }));
+  $$("#win button").forEach((b) => (b.onclick = () => {
+    if (+b.dataset.s === 0) { S.win = 0; $$("#win button").forEach((x) => x.classList.toggle("active", x === b)); return scheduleDraw(); }
+    CH.window_s = +b.dataset.s; setCharts(CH, true);
+  }));
   $$("#cols button").forEach((b) => (b.onclick = () => { CH.cols = +b.dataset.c; setCharts(CH, true); }));
   $("#ch-edit").onclick = () => {
     editing = !editing; $("#view-charts").classList.toggle("editing", editing);
@@ -425,7 +445,7 @@
 
   /* ------------------------------------------------------------------ performans */
   function renderPerf() {
-    const st = S.st; if (!st) return; const s = st.stats;
+    const st = S.live; if (!st) return; const s = st.stats;
     $("#pf-hz").innerHTML = s.hz ? `${fmt(s.hz, 1)}<small>Hz</small>` : "—";
     $("#pf-hz-sub").textContent = s.period.mean ? `ortalama aralık ${fmt(s.period.mean, 1)} ms · ayar ${st.min_interval_ms} ms` : "";
     $("#pf-track").innerHTML = s.track.p99 != null ? `${fmt(s.track.p99, 2)}<small>ms</small>` : "—";
@@ -438,11 +458,12 @@
     $("#pf-table").innerHTML = rows.map(([n, w]) => `<tr><td>${n}</td><td class="r">${fmt(w.mean, 2)}</td><td class="r">${fmt(w.p50, 2)}</td><td class="r">${fmt(w.p99, 2)}</td><td class="r">${fmt(w.max, 2)}</td><td class="r muted">${w.n}</td></tr>`).join("");
     const kv = [["Toplam çevrim", fmt(s.cycles, 0)], ["Takip / tam arama", `${fmt(s.n_track, 0)} / ${fmt(s.n_full, 0)}`], ["PLC yazma", fmt(s.writes, 0)],
       ["Hata", fmt(s.errors, 0)], ["Yeniden bağlanma", fmt(s.reconnects, 0)], ["Çalışma süresi", dur(st.uptime_s)], ["İstatistik başlangıcı", new Date(s.since).toLocaleString("tr-TR")]];
+    if (st.rec && st.rec.active) kv.push(["Kayıt: yazılan / atlanan satır", `${fmt(st.rec.rows, 0)} / <span style="color:${st.rec.dropped ? "var(--critical)" : "inherit"}">${fmt(st.rec.dropped, 0)}</span>`]);
     $("#pf-counts").innerHTML = kv.map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join("");
   }
   function dur(s) { const d = Math.floor(s / 86400), h = Math.floor((s % 86400) / 3600), m = Math.floor((s % 3600) / 60); return (d ? d + " g " : "") + h + " sa " + m + " dk"; }
   $("#pf-apply").onclick = () => act(async () => {
-    const v = S.st && S.st.stats.recommended_interval_ms; if (!v) return;
+    const v = S.live && S.live.stats.recommended_interval_ms; if (!v) return;
     await api("/api/config", { cycle: { min_interval_ms: v } }); await loadConfig(); toast(`Minimum çevrim aralığı ${v} ms yapıldı`, "ok");
   });
   $("#pf-reset").onclick = () => act(async () => { await api("/api/stats/reset", {}); toast("İstatistikler sıfırlandı", "ok"); });
@@ -478,6 +499,8 @@
     const cy = c.cycle;
     $("#s-min").value = cy.min_interval_ms; $("#s-budget").value = cy.budget_ms; $("#s-full").value = cy.full_search_ms;
     $("#s-filter").value = cy.filter; $("#s-frozen").value = cy.frozen_s; $("#s-push").value = c.ui.push_hz;
+    const rc = c.recording || { rate_hz: 10, dir: "" };
+    setRate(rc.rate_hz); $("#s-recdir").value = rc.dir || "";
     // paneldeki girdi listesi
     $("#inputs").innerHTML = m.inputs.map((x) => `<dt title="${esc(c.inputs[x.key])}">${x.label}</dt><dd title="${esc(c.inputs[x.key])}"><span id="in-${x.key}">—<small>${x.unit}</small></span></dd>`).join("");
     S.dirty = false; renderDirty();
@@ -492,6 +515,7 @@
       inputs: ins, outputs: outs,
       cycle: { min_interval_ms: +$("#s-min").value, budget_ms: +$("#s-budget").value, full_search_ms: +$("#s-full").value, filter: +$("#s-filter").value, frozen_s: +$("#s-frozen").value },
       ui: { push_hz: +$("#s-push").value },
+      recording: { rate_hz: +($("#s-rate .active") || { dataset: { v: 10 } }).dataset.v, dir: $("#s-recdir").value.trim() },
       write_when_asv: $("#s-wasv").classList.contains("on"), update_check: $("#s-upd").classList.contains("on"),
     };
   }
@@ -502,6 +526,15 @@
   $$("#c-mode button").forEach((b) => (b.onclick = () => { setMode(b.dataset.v); markDirty(); }));
   ["#s-wasv", "#s-upd"].forEach((id) => ($(id).onclick = () => { $(id).classList.toggle("on"); markDirty(); }));
   $("#revert").onclick = () => fillSettings();
+  // kayıt boyutu tahmini: satır başına ~260 bayt (CSV, 34 sütun)
+  function setRate(v) {
+    $$("#s-rate button").forEach((b) => b.classList.toggle("active", +b.dataset.v === +v));
+    const hz = +v || (S.live && S.live.stats.hz) || (S.cfg ? 1000 / S.cfg.cycle.min_interval_ms : 50);
+    const mbh = (hz * 260 * 3600) / 1e6;
+    $("#s-rate-help").textContent = `${+v ? "" : `şu an ~${fmt(hz, 0)} Hz · `}≈ ${fmt(mbh, mbh < 10 ? 1 : 0)} MB/saat · 12 saat ≈ ${size(mbh * 12e6)}. ` +
+      "Hızlı değişimleri görmek için yüksek, uzun kayıtlar için düşük hız seçin. 100 MB'ı geçen kayıt parçalara bölünür.";
+  }
+  $$("#s-rate button").forEach((b) => (b.onclick = () => { setRate(b.dataset.v); markDirty(); }));
   $("#save").onclick = () => act(async () => {
     const d = await api("/api/config", collect()); S.cfg = d.config; fillSettings(); toast("Ayarlar kaydedildi ve uygulandı", "ok");
   });
@@ -517,6 +550,339 @@
     const rows = Object.entries(r.symbols).map(([n, s]) => `<tr><td class="mono">${esc(n)}</td><td>${s.ok ? `<span style="color:var(--good)">✓</span> ${esc(s.type)}` : `<span style="color:var(--critical)">✗ ${esc(s.error)}</span>`}</td><td class="r num">${n in vals ? fmt(vals[n], 4) : ""}</td></tr>`).join("");
     out.innerHTML = head + `<table class="mt"><thead><tr><th>Sembol</th><th>Tip</th><th class="r">Okunan değer</th></tr></thead><tbody>${rows}</tbody></table>` + (vals._error ? `<div class="err-text">${esc(vals._error)}</div>` : "");
   });
+
+
+  /* ------------------------------------------------------------------ yardımcılar: süre / boyut */
+  const pad = (n) => String(n).padStart(2, "0");
+  function hms(s) { s = Math.max(0, Math.floor(s || 0)); return `${pad(Math.floor(s / 3600))}:${pad(Math.floor((s % 3600) / 60))}:${pad(s % 60)}`; }
+  function size(b) { return b == null ? "—" : b < 1e6 ? `${fmt(b / 1e3, 0)} kB` : b < 1e9 ? `${fmt(b / 1e6, b < 1e7 ? 1 : 0)} MB` : `${fmt(b / 1e9, 2)} GB`; }
+  function clock(t) { return new Date(t).toLocaleTimeString("tr-TR"); }
+  function dateTime(t) { return new Date(t).toLocaleString("tr-TR", { day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit" }); }
+
+  /* ------------------------------------------------------------------ kayıt (üst çubuk) */
+  let REC = { active: false };
+  function renderRec(r) {
+    const was = REC.active; REC = r || { active: false };
+    const on = REC.active, btn = $("#rec-btn");
+    btn.classList.toggle("on", on);
+    $("#rec-lbl").textContent = on ? hms(REC.elapsed_s) : "Kayıt";
+    btn.title = on ? `Kayıt: ${REC.name} · ${size(REC.bytes)} — ayrıntı, ad ve durdurmak için tıklayın` : "Kaydı başlat — değerler kayıt klasörüne yazılır";
+    $("#notewrap").classList.toggle("hidden", !on);
+    if (was !== on) fitTopbar();
+    if (!on) $("#rec-pop").classList.add("hidden");
+    else if (!$("#rec-pop").classList.contains("hidden")) fillRecPop();
+    if (was !== on && $("#view-recs").classList.contains("active")) loadRecs();
+    if (RP) RP.active = on && REC.id === RP.id;
+  }
+  function fillRecPop() {
+    if (document.activeElement !== $("#rp-name")) $("#rp-name").value = REC.name;
+    $("#rp-rate").textContent = REC.rate_hz ? `${REC.rate_hz} Hz` : "her çevrim";
+    $("#rp-kv").innerHTML = [["Süre", hms(REC.elapsed_s)], ["Boyut", size(REC.bytes) + (REC.parts > 1 ? ` · ${REC.parts} parça` : "")],
+      ["Satır", fmt(REC.rows, 0)], ["Not", fmt(REC.notes, 0)]].map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join("");
+    const d = $("#rp-drop"); d.classList.toggle("hidden", !REC.dropped);
+    if (REC.dropped) d.lastElementChild.textContent = `${fmt(REC.dropped, 0)} satır yazılamadı (disk yavaş). Kayıt hızını düşürmeyi deneyin.`;
+  }
+  // üst çubuk sığmıyorsa önce sürüm etiketini, sonra uygulama adını gizle
+  function fitTopbar() {
+    const tb = $(".topbar"), root = document.documentElement;
+    root.classList.remove("tb-tight1", "tb-tight2");
+    if (!root.classList.contains("fitmode")) return;
+    if (tb.scrollWidth > tb.clientWidth + 1) root.classList.add("tb-tight1");
+    if (tb.scrollWidth > tb.clientWidth + 1) root.classList.add("tb-tight2");
+  }
+  window.addEventListener("vcs-fit", () => requestAnimationFrame(fitTopbar));
+  $("#rec-btn").onclick = () => act(async () => {
+    if (REC.active) { const p = $("#rec-pop"); p.classList.toggle("hidden"); if (!p.classList.contains("hidden")) fillRecPop(); return; }
+    const r = await api("/api/rec/start", {});
+    renderRec(r); toast(`Kayıt başladı: ${r.name}`, "ok");
+  });
+  document.addEventListener("mousedown", (e) => { if (!e.target.closest("#recbox")) $("#rec-pop").classList.add("hidden"); });
+  async function renameRec(id, name) {
+    name = (name || "").trim(); if (!name) return;
+    await api("/api/rec/rename", { id, name });
+    if (REC.active && REC.id === id) REC.name = name;
+    if (RP && RP.id === id) { RP.name = name; $("#rb-name").textContent = name; }
+    if ($("#view-recs").classList.contains("active")) loadRecs();
+  }
+  $("#rp-name").addEventListener("keydown", (e) => { if (e.key === "Enter") e.target.blur(); if (e.key === "Escape") { e.target.value = REC.name; e.target.blur(); } });
+  $("#rp-name").addEventListener("change", (e) => act(async () => { await renameRec(REC.id, e.target.value); toast("Kayıt adı değişti", "ok"); }));
+  $("#rp-list").onclick = () => { $("#rec-pop").classList.add("hidden"); showView("recs"); };
+  $("#rp-stop").onclick = () => act(async () => {
+    const r = await api("/api/rec/stop", {}); $("#rec-pop").classList.add("hidden");
+    renderRec({ active: false });
+    const e = r.stopped; if (e) toast(`Kayıt kaydedildi: ${e.name} · ${hms(e.duration_s)} · ${size(e.bytes)}`, "ok");
+  });
+  // not: zaman, yazmaya başlanan an (Enter'a basılan an değil)
+  let noteStart = 0;
+  $("#rec-note").addEventListener("input", (e) => { if (!e.target.value) noteStart = 0; else if (!noteStart) noteStart = Date.now(); });
+  $("#rec-note").addEventListener("keydown", (e) => {
+    const inp = e.target;
+    if (e.key === "Escape") { inp.value = ""; noteStart = 0; inp.blur(); return; }
+    if (e.key !== "Enter") return;
+    const text = inp.value.trim(); if (!text || !REC.active) return;
+    const ago = noteStart ? Date.now() - noteStart : 0, id = REC.id;
+    inp.value = ""; noteStart = 0;
+    act(async () => {
+      const r = await api("/api/rec/note", { id, text, ago_ms: ago });
+      const n = r.notes.reduce((a, b) => (b.no > a.no ? b : a), r.notes[0]);
+      toast(`Not eklendi · ${hms(n.el)}`, "ok");
+      if (RP && RP.id === id) { RP.notes = r.notes; drawMarks(); }
+    });
+  });
+
+  /* ------------------------------------------------------------------ Kayıtlar sayfası */
+  let RECS = { items: [] }, recsTimer = null;
+  async function loadRecs() {
+    try { RECS = await api("/api/rec"); } catch (e) { return toast(e.message, "err"); }
+    renderRecs();
+    clearTimeout(recsTimer);
+    if (RECS.items.some((x) => x.active)) recsTimer = setTimeout(() => { if ($("#view-recs").classList.contains("active")) loadRecs(); }, 5000);
+  }
+  function renderRecs() {
+    const d = RECS;
+    $("#recs-sum").textContent = `· ${d.items.length} kayıt · ${size(d.total_bytes)} · diskte ${size(d.free_bytes)} boş`;
+    $("#recs-dir").innerHTML = `Klasör: <span class="mono">${esc(d.dir)}</span> (Ayarlar → Kayıt)`;
+    if (!d.items.length) {
+      $("#recs-body").innerHTML = `<tr><td colspan="6" class="muted" style="padding:28px 10px;text-align:center">Henüz kayıt yok. Üst çubuktaki <b>● Kayıt</b> düğmesiyle başlatın.</td></tr>`;
+      return;
+    }
+    $("#recs-body").innerHTML = d.items.map((x) => {
+      const tag = x.active ? `<span class="tagrec"><span class="recdot on"></span>kaydediliyor</span>` : x.partial ? `<span class="tagrec warn" title="${esc(x.reason || "")}">yarım kaldı</span>` : "";
+      const drop = x.dropped ? ` <span class="tagrec warn" title="Disk yetişemediği için yazılamayan satır">${fmt(x.dropped, 0)} satır atlandı</span>` : "";
+      return `<tr data-id="${esc(x.id)}"><td><div class="rname"><b class="clip" title="${esc(x.name)}">${esc(x.name)}</b>${tag}${drop}</div>` +
+        `<div class="muted tiny">${x.rate_hz ? x.rate_hz + " Hz" : "her çevrim"} · ${fmt(x.rows, 0)} satır</div></td>` +
+        `<td class="num">${x.start_ms ? dateTime(x.start_ms) : "—"}</td><td class="r">${hms(x.duration_s)}</td><td class="r">${size(x.bytes)}</td>` +
+        `<td class="r"><button class="linkbtn" data-a="notes" title="Notları göster / düzenle">${fmt(x.notes, 0)}</button></td>` +
+        `<td class="r nowrap"><button class="btn sm primary" data-a="play"><svg><use href="#i-play"/></svg>İzle</button>` +
+        `<button class="btn sm" data-a="rename" title="Adı değiştir"><svg><use href="#i-edit"/></svg></button>` +
+        `<a class="btn sm" href="/api/rec/${encodeURIComponent(x.id)}/zip" title="Klasörün tamamı (veri, notlar, bilgi) ZIP olarak"><svg><use href="#i-down"/></svg>ZIP</a>` +
+        `<a class="btn sm" href="/api/rec/${encodeURIComponent(x.id)}/excel.csv" title="Türkçe Excel için: noktalı virgül ayırıcı, virgül ondalık"><svg><use href="#i-down"/></svg>Excel</a>` +
+        `<button class="btn sm danger" data-a="del" ${x.active ? "disabled title=\"Süren kayıt silinemez\"" : "title=\"Sil\""}><svg><use href="#i-trash"/></svg></button></td></tr>`;
+    }).join("");
+  }
+  $("#recs-body").addEventListener("click", (e) => {
+    const b = e.target.closest("button[data-a]"); if (!b) return;
+    const id = b.closest("tr").dataset.id, x = RECS.items.find((i) => i.id === id); if (!x) return;
+    const a = b.dataset.a;
+    if (a === "play") act(() => enterReplay(id, 0));
+    else if (a === "notes") act(() => openNotes(id));
+    else if (a === "rename") { const n = prompt("Kayıt adı", x.name); if (n && n.trim() && n.trim() !== x.name) act(() => renameRec(id, n)); }
+    else if (a === "del") {
+      if (!confirm(`"${x.name}" kaydı silinsin mi?\n\nBaşlangıç: ${dateTime(x.start_ms)}\nSüre: ${hms(x.duration_s)}\nBoyut: ${size(x.bytes)}\nNot: ${x.notes}\n\nBu işlem geri alınamaz.`)) return;
+      act(async () => { await api("/api/rec/delete", { ids: [id] }); if (RP && RP.id === id) exitReplay(); toast("Kayıt silindi", "ok"); loadRecs(); });
+    }
+  });
+  // eski kayıtları toplu sil: önce listeyi göster, onayla
+  function oldList() {
+    const days = +$("#om-days").value, lim = Date.now() - days * 86400000;
+    return days >= 1 ? RECS.items.filter((x) => !x.active && x.start_ms && x.start_ms < lim) : [];
+  }
+  function renderOld() {
+    const L = oldList(), tot = L.reduce((a, x) => a + x.bytes, 0);
+    $("#om-list").innerHTML = L.length ? L.map((x) => `<div class="orow"><span class="clip">${esc(x.name)}</span><span class="muted num">${dateTime(x.start_ms)}</span><span class="muted num r">${hms(x.duration_s)}</span><span class="num r">${size(x.bytes)}</span></div>`).join("")
+      : `<div class="muted" style="padding:14px">Bu koşula uyan kayıt yok.</div>`;
+    const ok = $("#om-ok"); ok.disabled = !L.length;
+    ok.innerHTML = `<svg><use href="#i-trash"/></svg>${L.length ? `${L.length} kaydı sil (${size(tot)})` : "Sil"}`;
+    $("#om-err").textContent = "";
+  }
+  $("#recs-old").onclick = () => { renderOld(); $("#old-modal").classList.remove("hidden"); };
+  $("#om-days").addEventListener("input", renderOld);
+  $("#om-cancel").onclick = () => $("#old-modal").classList.add("hidden");
+  $("#om-ok").onclick = () => act(async () => {
+    const L = oldList(); if (!L.length) return;
+    try { await api("/api/rec/delete", { ids: L.map((x) => x.id) }); } catch (e) { $("#om-err").textContent = e.message; return; }
+    if (RP && L.some((x) => x.id === RP.id)) exitReplay();
+    $("#old-modal").classList.add("hidden"); toast(`${L.length} kayıt silindi`, "ok"); loadRecs();
+  });
+
+  // notlar penceresi
+  let nmId = null;
+  async function openNotes(id) {
+    nmId = id; const x = RECS.items.find((i) => i.id === id);
+    $("#nm-h").textContent = `Notlar — ${x ? x.name : id}`;
+    const r = await api(`/api/rec/${encodeURIComponent(id)}/notes`); renderNotes(r.notes);
+    $("#notes-modal").classList.remove("hidden");
+  }
+  function renderNotes(notes) {
+    $("#nm-list").innerHTML = notes.length ? notes.map((n) => `<div class="nrow" data-no="${n.no}"><button class="ntime num" title="Kaydı bu andan oynat">${hms(n.el)}</button>` +
+      `<input type="text" maxlength="500" value="${esc(n.text)}"><button class="iconbtn sm" data-del title="Notu sil"><svg><use href="#i-trash"/></svg></button></div>`).join("")
+      : `<div class="muted" style="padding:10px 0">Bu kayıtta not yok. Kayıt sırasında üst çubuktaki kutuya ya da oynatırken <b>Not</b> düğmesiyle ekleyebilirsiniz.</div>`;
+    $$("#nm-list .nrow").forEach((row) => {
+      const no = +row.dataset.no, inp = row.querySelector("input"), el = notes.find((n) => n.no === no).el;
+      inp.addEventListener("keydown", (e) => { if (e.key === "Enter") inp.blur(); });
+      inp.addEventListener("change", () => act(async () => { const r = await api("/api/rec/note", { id: nmId, no, text: inp.value }); notesChanged(r.notes); toast("Not kaydedildi", "ok"); }));
+      row.querySelector("[data-del]").onclick = () => {
+        if (!confirm(`Not silinsin mi?\n\n${hms(el)} — ${inp.value}`)) return;
+        act(async () => { const r = await api("/api/rec/note", { id: nmId, no, delete: true }); notesChanged(r.notes); renderNotes(r.notes); });
+      };
+      row.querySelector(".ntime").onclick = () => { $("#notes-modal").classList.add("hidden"); act(() => enterReplay(nmId, Math.max(0, el - 5))); };
+    });
+  }
+  function notesChanged(notes) {
+    if (RP && RP.id === nmId) { RP.notes = notes; drawMarks(); }
+    const x = RECS.items.find((i) => i.id === nmId); if (x) { x.notes = notes.length; renderRecs(); }
+  }
+  $("#nm-close").onclick = () => $("#notes-modal").classList.add("hidden");
+  ["#notes-modal", "#old-modal"].forEach((id) => $(id).addEventListener("mousedown", (e) => { if (e.target.id === id.slice(1)) $(id).classList.add("hidden"); }));
+
+  /* ------------------------------------------------------------------ kayıt oynatma
+     Genel bakış (tüm kayıt, seyreltilmiş) bir kez yüklenir; imlecin çevresindeki ayrıntı
+     (grafik penceresi kadar) gerektikçe sunucudan istenir. Canlı kayıt arka planda sürer. */
+  const QN = ["offline", "invalid", "warning", "trend", "valid"];
+  const RES_K = ["Mdot_Corr_1", "Mdot_Corr_2", "PR_TT_1", "PR_TT_2", "Mdot_Real_1", "Mdot_Real_2", "Eta_1", "Eta_2", "RPM_Corr_1", "RPM_Corr_2",
+    "Region_1", "Region_2", "Mdot_Bearing", "T_dis_pred_C", "Delta_T_dis_K"];
+  const IN_K = ["RPM", "P_suc_barA", "T_suc_C", "P_cross_barA", "P_dis_barA", "T_dis_C"];
+  let rpTimer = null, rpLast = 0;
+  async function enterReplay(id, at) {
+    if (!RECS.items.length) RECS = await api("/api/rec");
+    const x = RECS.items.find((i) => i.id === id); if (!x) throw new Error("Kayıt bulunamadı");
+    const [ov, nt] = await Promise.all([api(`/api/rec/${encodeURIComponent(id)}/data?n=3000`), api(`/api/rec/${encodeURIComponent(id)}/notes`)]);
+    if (!ov.rows.length) throw new Error("Kayıtta henüz veri yok");
+    const idx = {}; ov.fields.forEach((f, i) => (idx[f] = i));
+    RP = { id, name: x.name, active: !!x.active, start: ov.start_ms, dur: ov.duration_s, ov: ov.rows, idx, notes: nt.notes,
+      cur: Math.min(at || 0, ov.duration_s), playing: false, speed: RP ? RP.speed : 1, det: null, loading: false, fetchAt: 0, ovAt: performance.now() };
+    document.documentElement.classList.add("replaying");
+    $("#replaybar").classList.remove("hidden"); $("#rb-name").textContent = x.name; $("#rb-name").title = x.name;
+    $$("#rb-speed button").forEach((b) => b.classList.toggle("active", +b.dataset.v === RP.speed));
+    setPlaying(false); S.okAt = 0;
+    if (!["panel", "charts"].includes(($(".view.active") || {}).id.slice(5))) showView("panel");
+    if (window.VCSFit) window.VCSFit.apply();
+    requestAnimationFrame(() => { drawStrip(); drawMarks(); rpUpdate(); });
+    clearInterval(rpTimer); rpLast = performance.now(); rpTimer = setInterval(rpLoop, 100);
+  }
+  function exitReplay() {
+    if (!RP) return;
+    RP = null; clearInterval(rpTimer); rpTimer = null;
+    document.documentElement.classList.remove("replaying"); $("#replaybar").classList.add("hidden");
+    if (!S.win) { S.win = CH.window_s; $$("#win button").forEach((b) => b.classList.toggle("active", +b.dataset.s === S.win)); }
+    S.okAt = 0;
+    if (S.live) renderData(S.live);
+    if (window.VCSFit) window.VCSFit.apply();
+    scheduleDraw();
+  }
+  function setPlaying(p) {
+    if (!RP) return;
+    if (p && RP.cur >= RP.dur - 0.05 && !RP.active) RP.cur = 0;  // sondaysa baştan
+    RP.playing = p; rpLast = performance.now();
+    $("#rb-play use").setAttribute("href", p ? "#i-pause" : "#i-play");
+  }
+  function rpLoop() {
+    if (!RP) return;
+    const t = performance.now(), dt = (t - rpLast) / 1000; rpLast = t;
+    if (RP.playing) {
+      RP.cur = Math.min(RP.dur, RP.cur + dt * RP.speed);
+      if (RP.cur >= RP.dur && !RP.active) setPlaying(false);
+    }
+    // süren kayıt: genel bakışı ara ara tazele (süre uzar)
+    if (RP.active && t - RP.ovAt > 5000) {
+      RP.ovAt = t; const id = RP.id;
+      api(`/api/rec/${encodeURIComponent(id)}/data?n=3000`).then((d) => {
+        if (!RP || RP.id !== id) return; RP.ov = d.rows; RP.dur = Math.max(RP.dur, d.duration_s); drawStrip(); drawMarks();
+      }).catch(() => {});
+    }
+    rpUpdate();
+  }
+  function seek(el) { if (!RP) return; RP.cur = Math.min(Math.max(0, el), RP.dur); S.okAt = 0; rpUpdate(); }
+  // el (saniye) sırasına göre ikili arama
+  function lowerBound(rows, el) { const k = RP.idx.el; let lo = 0, hi = rows.length; while (lo < hi) { const m = (lo + hi) >> 1; if (rows[m][k] < el) lo = m + 1; else hi = m; } return lo; }
+  function detCovers(a, b) { const d = RP.det; return d && d.t0 <= Math.max(a, 0) + 1e-3 && d.t1 >= Math.min(b, RP.dur) - 1e-3; }
+  function rpSlice(t0, t1) {
+    const a = (t0 - RP.start) / 1000, b = (t1 - RP.start) / 1000, rows = detCovers(a, b) ? RP.det.rows : RP.ov;
+    return rows.slice(lowerBound(rows, a), lowerBound(rows, b + 1e-6));
+  }
+  function rpRowAt(el) {
+    const rows = detCovers(el, el) ? RP.det.rows : RP.ov; if (!rows.length) return null;
+    const i = lowerBound(rows, el + 1e-6) - 1; return rows[Math.max(0, i)];
+  }
+  function rpNeed() {
+    const w = Math.max(S.win || 60, 60), a = RP.cur - w, b = RP.cur, now = performance.now();
+    if (detCovers(a, b) || RP.loading || now - RP.fetchAt < 300) return;
+    RP.loading = true; RP.fetchAt = now;
+    const ahead = RP.playing ? Math.max(w * 0.5, RP.speed * 15) : w * 0.25, id = RP.id;
+    const t0 = Math.max(0, a - w * 0.25), t1 = b + ahead;
+    api(`/api/rec/${encodeURIComponent(id)}/data?t0=${t0.toFixed(3)}&t1=${t1.toFixed(3)}&n=8000`).then((d) => {
+      if (!RP || RP.id !== id) return;
+      RP.det = { t0: d.t0, t1: Math.min(d.t1, d.duration_s), rows: d.rows };
+      if (d.duration_s > RP.dur) RP.dur = d.duration_s;
+      rpUpdate();
+    }).catch((e) => toast(e.message, "err")).finally(() => { if (RP) RP.loading = false; });
+  }
+  function rowState(row) {
+    const I = RP.idx, g = (k) => row[I[k]], q = QN[g("q")] || "offline", cur = q === "valid" || q === "warning" || q === "trend";
+    const result = { Current: cur, Calculation_Valid: q === "valid", Status: g("Status") || (cur ? "OK" : ""), Reason: g("Reason") || "",
+      Solve_ms: g("solve_ms"), Solve_Mode: "", Root_Count: null, Bleed_pct: g("Bleed_pct"), SH_suc_K: g("SH_suc_K"), Display_Age_ms: cur ? 0 : -1 };
+    RES_K.forEach((k) => (result[k] = g(k)));
+    const inputs = {}; IN_K.forEach((k) => (inputs[k] = g(k)));
+    const zone = (i) => { const z = g("Zone_" + i), m = g("Margin_" + i); return z == null && m == null ? null : { zone: z === "none" ? null : z, margin_pct: m }; };
+    const L = S.live || {};
+    return { replay: true, t: g("t"), version: L.version, asv: g("asv"), write: L.write, stats: L.stats || {}, frozen_s: 0,
+      conn: { mode: (L.conn || {}).mode, connected: q !== "offline", plc_state: q !== "offline" ? "RUN" : null, error: result.Reason, target: "" },
+      inputs: IN_K.some((k) => inputs[k] != null) ? inputs : null, result: q === "offline" ? null : result, quality: q,
+      surge: cur ? { 1: zone(1), 2: zone(2) } : null };
+  }
+  function rpUpdate() {
+    if (!RP) return;
+    rpNeed();
+    const row = rpRowAt(RP.cur);
+    if (row) renderData(rowState(row));
+    updateBar(); scheduleDraw();
+  }
+  function updateBar() {
+    if (!RP) return;
+    $("#rb-time").textContent = `${hms(RP.cur)} / ${hms(RP.dur)} · ${clock(RP.start + RP.cur * 1000)}`;
+    $("#rb-cursor").style.left = (RP.dur ? (RP.cur / RP.dur) * 100 : 0) + "%";
+    // son not (oynatma hızına göre bir süre görünür kalır)
+    let last = null; for (const n of RP.notes) if (n.el <= RP.cur + 0.05) last = n;
+    const show = last && RP.cur - last.el <= Math.max(15, 15 * RP.speed);
+    const el = $("#rb-note"); el.textContent = show ? `${hms(last.el)} · ${last.text}` : ""; el.title = show ? last.text : "";
+  }
+  function drawStrip() {
+    if (!RP) return;
+    const cv = $("#rb-strip"), w = cv.clientWidth, h = cv.clientHeight, k = 2;
+    if (!w) return;
+    cv.width = w * k; cv.height = h * k;
+    const g = cv.getContext("2d"), css = getComputedStyle(document.documentElement);
+    const col = ["--text-tertiary", "--critical", "--warning", "--serious", "--good"].map((v) => css.getPropertyValue(v).trim());
+    const I = RP.idx, n = RP.ov.length;
+    for (let i = 0; i < n; i++) {
+      const a = RP.ov[i][I.el], b = i + 1 < n ? RP.ov[i + 1][I.el] : RP.dur;
+      g.fillStyle = col[RP.ov[i][I.q]] || col[0];
+      g.fillRect((a / RP.dur) * w * k, 0, Math.max(1, ((b - a) / RP.dur) * w * k + 0.5), h * k);
+    }
+  }
+  function drawMarks() {
+    if (!RP) return;
+    $("#rb-marks").innerHTML = RP.notes.map((n) => `<i data-el="${n.el}" style="left:${(n.el / (RP.dur || 1)) * 100}%" title="${esc(hms(n.el) + " · " + n.text)}"></i>`).join("");
+  }
+  // zaman çizgisi: tıkla / sürükle; not işaretine tıklayınca o ana git
+  (() => {
+    const tr = $("#rb-track"); let drag = false;
+    const at = (e) => { const r = tr.getBoundingClientRect(); return ((e.clientX - r.left) / r.width) * RP.dur; };
+    tr.addEventListener("pointerdown", (e) => {
+      if (!RP) return;
+      const m = e.target.closest("#rb-marks i");
+      if (m) { seek(+m.dataset.el); return; }
+      drag = true; tr.setPointerCapture(e.pointerId); seek(at(e));
+    });
+    tr.addEventListener("pointermove", (e) => { if (drag && RP) seek(at(e)); });
+    tr.addEventListener("pointerup", () => (drag = false));
+  })();
+  $("#rb-play").onclick = () => setPlaying(!(RP && RP.playing));
+  $$("#rb-speed button").forEach((b) => (b.onclick = () => { if (!RP) return; RP.speed = +b.dataset.v; $$("#rb-speed button").forEach((x) => x.classList.toggle("active", x === b)); }));
+  $("#rb-exit").onclick = exitReplay;
+  $("#rb-addnote").onclick = () => {
+    if (!RP) return;
+    const at = RP.cur, text = prompt(`Kaydın ${hms(at)} anına not:`); if (!text || !text.trim()) return;
+    const id = RP.id;
+    act(async () => { const r = await api("/api/rec/note", { id, text, el: at }); if (RP && RP.id === id) { RP.notes = r.notes; drawMarks(); updateBar(); } toast("Not eklendi", "ok"); });
+  };
+  document.addEventListener("keydown", (e) => {
+    if (!RP || e.target.closest("input, textarea, select") || $(".modal-bg:not(.hidden)")) return;
+    if (e.key === " ") { e.preventDefault(); setPlaying(!RP.playing); }
+    else if (e.key === "Escape") exitReplay();
+    else if (e.key === "ArrowRight" || e.key === "ArrowLeft") { e.preventDefault(); seek(RP.cur + (e.key === "ArrowRight" ? 1 : -1) * (e.shiftKey ? 60 : 5)); }
+  });
+  window.addEventListener("vcs-fit", () => { if (RP) requestAnimationFrame(() => { drawStrip(); updateBar(); }); });
 
   /* ------------------------------------------------------------------ başlangıç */
   async function loadConfig() {
@@ -546,7 +912,7 @@
     maps = [new MapChart($("#map1"), mp["1"], "--series-1", { height: "fill" }), new MapChart($("#map2"), mp["2"], "--series-2", { height: "fill" })];
     applyMapViews();
     buildCharts();
-    const fromHash = () => { const v = location.hash.slice(1); if (["panel", "charts", "perf", "settings", "events"].includes(v)) showView(v); };
+    const fromHash = () => { const v = location.hash.slice(1); if (["panel", "charts", "perf", "recs", "settings", "events"].includes(v)) showView(v); };
     window.addEventListener("hashchange", fromHash); fromHash();
     connectStream();
     setInterval(() => loadInfo().catch(() => {}), 10 * 60 * 1000);

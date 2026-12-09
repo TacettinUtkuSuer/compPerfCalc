@@ -73,4 +73,7 @@ class Runtime:
         try:
             self.web.shutdown()
         finally:
-            self.engine.stop()
+            try:
+                self.web.recorder.stop(reason="program kapatıldı")
+            finally:
+                self.engine.stop()

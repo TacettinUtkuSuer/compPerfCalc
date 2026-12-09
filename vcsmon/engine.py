@@ -79,6 +79,7 @@ class Engine:
         self.source_lock = threading.Lock()
         self._reset_stats()
         self.started_unix = time.time()
+        self.recorder = None  # Recorder (app tarafından bağlanır)
 
     # ------------------------------------------------------------------ olaylar
     def event(self, level: str, text: str):
@@ -186,6 +187,7 @@ class Engine:
                         backoff = min(backoff * 2, 10.0)
                 if not src.connected:
                     res = None
+                    self._record(now_wall, cfg, None, None, "offline", conn_error or "Bağlantı yok")
                     self._publish(cfg, src, conn_error, plc_state, inputs, None, frozen_since, write_error, force=False)
                     self._stop.wait(0.2)
                     continue
@@ -210,6 +212,8 @@ class Engine:
                     continue
             if plc_state != 5:
                 res = None
+                self._record(now_wall, cfg, None, None, "offline",
+                             f"PLC durumu: {ADS_STATES.get(plc_state, plc_state)}")
                 self._publish(cfg, src, conn_error, plc_state, inputs, None, frozen_since, write_error)
                 self._stop.wait(0.2)
                 continue
@@ -307,6 +311,7 @@ class Engine:
             if last_period_start is not None:
                 self.w_period.add((t_start - last_period_start) * 1000)
             last_period_start = t_start
+            self._record(now_wall, cfg, inputs, res, self.quality(True, plc_state, res, cfg["asv"]), None)
 
             # ---- yayın
             now = time.perf_counter()
@@ -324,6 +329,14 @@ class Engine:
                     time.sleep(rest)
 
         self.event("info", "VCS Monitor durdu")
+
+    def _record(self, t, cfg, inputs, res, q, reason):
+        rec = self.recorder
+        if rec is not None and rec.active is not None:
+            try:
+                rec.offer(t, cfg["asv"], q, inputs, res, reason)
+            except Exception as e:  # kayıt hatası hesabı asla durdurmaz
+                log.debug("kayıt: %s", e)
 
     def _drop(self, src, msg, last):
         if msg != last:
@@ -409,6 +422,7 @@ class Engine:
             "stats": self.stats(),
             "events": list(self.events)[-25:],
             "min_interval_ms": cfg["cycle"]["min_interval_ms"],
+            "rec": self.recorder.status() if self.recorder else {"active": False},
         }
         if hist and inputs is not None:
             row = [st["t"]] + [_clean(inputs.get(k)) for k in HIST_INPUTS]

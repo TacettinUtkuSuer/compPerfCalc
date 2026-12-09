@@ -176,6 +176,57 @@ Her haritanın sağ üstündeki **⚙** düğmesi görünümü ayarlar (sunucuda
 
 "İki haritaya da uygula" ile aynı ayar diğer kademeye de verilir. Ayar varsayılan dışındaysa ⚙ mavi görünür.
 
+### Kayıt
+
+Üst çubuktaki **● Kayıt** düğmesi her sayfadan kaydı başlatır; isim sorulmaz. Kayıt sürerken
+düğmede geçen süre görünür. Düğmeye tıklayınca açılan pencerede kaydın adı değiştirilir,
+boyut ve satır sayısı görülür, kayıt durdurulur.
+
+- **Not:** Kayıt sürerken düğmenin yanındaki kutuya yazıp Enter'a basın. Not, yazmaya
+  başladığınız ana iliştirilir (Enter'a bastığınız ana değil). Notlar sonradan düzeltilip silinebilir.
+- **Hız:** Ayarlar → Kayıt: her çevrim, 20, 10 (varsayılan), 5, 2 veya 1 Hz. 10 Hz'de
+  saatte yaklaşık 9 MB, 12 saatte yaklaşık 110 MB yer tutar.
+- **Hesabı yavaşlatmaz:** Motor değerleri bir kuyruğa bırakır; biçimlendirme ve diske
+  yazma ayrı bir iş parçacığında yapılır, dosya saniyede bir diske aktarılır. Disk
+  yetişemezse satır atlanır ve sayısı Performans sayfasında görünür.
+- **Güvenlik:** 100 MB'ı geçen kayıt `veri_002.csv`, `veri_003.csv`… diye parçalara bölünür.
+  Diskte 1 GB'tan az yer kalırsa kayıt durur ve Olaylar'a yazılır. Program beklenmedik
+  şekilde kapanırsa kayıt "yarım kaldı" olarak işaretlenir; o ana kadarki veri korunur.
+- Bağlantı yok ya da hesap geçersizken de satır yazılır: değerler boş kalır, nedeni
+  *Neden* sütununa yazılır.
+
+Her kayıt bir klasördür (varsayılan `C:\ProgramData\VCS Monitor\kayitlar\2026-12-09_14-30-05`;
+klasör Ayarlar → Kayıt'tan değiştirilebilir):
+
+| Dosya | İçerik |
+|---|---|
+| `veri.csv` | Her satır bir an: zaman, süre [s], durum, ASV, girdiler, iki kademenin sonuçları, pompaj durumu ve payı, durum kodları, neden. Başlıklar Türkçe ve birimli; virgülle ayrılmış, ondalık ayırıcı nokta. Not Defteri, Excel, Python ile açılır. |
+| `notlar.csv` | No, zaman, süre [s], not. |
+| `bilgi.json` | Ad, başlangıç/bitiş, kayıt hızı, sürüm, bağlantı ve PLC değişken adları. |
+
+**Kayıtlar** sayfası:
+
+- Her kaydın adı, tarihi, süresi, boyutu ve not sayısı listelenir; üstte toplam kullanım
+  ve diskteki boş yer görünür.
+- **ZIP** klasörün tamamını indirir.
+- **Excel**, Türkçe Excel'de doğrudan açılan bir CSV verir (`;` ayırıcı, `,` ondalık).
+- Silme onay ister. "Eski kayıtları sil" önce silinecek kayıtların listesini gösterir.
+- Hiçbir kayıt kendiliğinden silinmez; süren kayıt silinemez.
+
+**İzle** kaydı aynı ekranda oynatır: Panel ve Grafikler kayıttaki değerleri gösterir, üstte
+"Kayıt oynatılıyor" çubuğu çıkar.
+
+- Zaman çizgisinin rengi hesap durumunu gösterir. Notlar çizgi üzerinde işaretlidir;
+  tıklayınca o ana gidilir.
+- 1×, 2×, 10× ve 60× hızda oynatılır. Boşluk tuşu oynatır/duraklatır, ← → 5 sn, Shift ile 60 sn atlar.
+- Uzun kayıtlarda genel görünüm seyreltilerek yüklenir. Grafik penceresi (1/5/10 dk) her
+  zaman tam ayrıntıyla gelir; "Tümü" kaydın tamamını gösterir.
+- Oynatırken canlı hesap, PLC'ye yazma ve süren kayıt arka planda devam eder.
+  **Canlıya dön** (Esc) ile canlı görünüme dönülür.
+
+Ağdaki herkes kayıt başlatıp durdurabilir. Başlatan, durduran ve silen bilgisayarın IP
+adresi Olaylar'a yazılır.
+
 ### Akışkan tablosu (R1233zd(E))
 
 Buhar tablosu **0,05–29,7 barA** aralığını kapsar. Orijinal kodda aralık 0,35–12 barA idi.
@@ -214,6 +265,7 @@ protokolünü pyads test sunucusuyla dener (Linux).
 | `vcsmon/plc.py` | ADS (pyads), simülasyon ve simülasyon → PLC kaynakları. |
 | `vcsmon/mapdata.py`, `vcsmon/data/` | Harita devir eğrileri, kontrol hatları ve pompaj bölgesi hesabı. |
 | `vcsmon/engine.py` | Gerçek zamanlı çevrim, istatistik ve olaylar. |
+| `vcsmon/recorder.py` | Kayıt: CSV yazıcı, notlar, oynatma için okuma, ZIP/Excel indirme. |
 | `vcsmon/web.py`, `vcsmon/static/` | Web sunucusu (yalnızca standart kütüphane) ve arayüz. |
 | `vcsmon/winservice.py` | Windows servisi, kurulum sihirbazı, kaldırma. |
 | `.github/workflows/release.yml` | `main` → test → exe → Windows'ta kurulum testi → Release. |

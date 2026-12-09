@@ -91,6 +91,7 @@ DEFAULTS = {
     "ui": {"push_hz": 10},
     "charts": None,  # Grafikler sayfası düzeni (None = varsayılan düzen)
     "maps": None,  # harita görünümü: {"1": {"mode": "full|focus|fixed", xmin, xmax, ymin, ymax}, "2": ...}
+    "recording": {"rate_hz": 10, "dir": ""},  # kayıt hızı (0 = her çevrim) ve klasörü ("" = veri klasörü\\kayitlar)
     "update_check": True,
 }
 
@@ -248,6 +249,25 @@ def validate_patch(patch: dict) -> dict:
         if not lo <= v <= hi:
             raise ValueError(f"Ekran yenileme {lo}-{hi} Hz olmalı")
         out["ui"] = {"push_hz": v}
+    if "recording" in patch:
+        r = patch["recording"]
+        rec = {}
+        if "rate_hz" in r:
+            v = int(r["rate_hz"])
+            if v not in (0, 1, 2, 5, 10, 20):
+                raise ValueError("Kayıt hızı 0 (her çevrim), 1, 2, 5, 10 veya 20 Hz olmalı")
+            rec["rate_hz"] = v
+        if "dir" in r:
+            d = str(r["dir"] or "").strip()
+            if d and not os.path.isabs(d):
+                raise ValueError("Kayıt klasörü tam yol olmalı (ör. D:\\Kayitlar) veya boş bırakılmalı")
+            if d:
+                try:
+                    Path(d).mkdir(parents=True, exist_ok=True)
+                except OSError as e:
+                    raise ValueError(f"Kayıt klasörü oluşturulamadı: {e}") from None
+            rec["dir"] = d
+        out["recording"] = rec
     for key in ("write_when_asv", "update_check"):
         if key in patch:
             out[key] = bool(patch[key])

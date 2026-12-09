@@ -3,7 +3,9 @@
 * GET  /               → arayüz
 * GET  /api/stream     → canlı durum (Server-Sent Events)
 * GET  /api/state, /api/history, /api/map, /api/config, /api/info
-* POST /api/asv, /api/write, /api/config, /api/charts, /api/maps, /api/test, /api/stats/reset (X-VCS başlığı gerekir)
+* GET  /api/rec, /api/rec/<id>/notes, /api/rec/<id>/data, /api/rec/<id>/zip, /api/rec/<id>/excel.csv
+* POST /api/asv, /api/write, /api/config, /api/charts, /api/maps, /api/test, /api/stats/reset,
+       /api/rec/start, /api/rec/stop, /api/rec/rename, /api/rec/note, /api/rec/delete (X-VCS başlığı gerekir)
 
 Parola yoktur: ağdaki herkes izleyebilir ve ayar değiştirebilir. Her değişiklik,
 yapan bilgisayarın IP adresiyle Olaylar listesine yazılır.
@@ -16,6 +18,7 @@ import mimetypes
 import socket
 import threading
 import time
+import urllib.parse
 import urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -24,6 +27,7 @@ from . import __version__
 from .config import INPUTS, OUTPUTS, ConfigStore, validate_charts, validate_maps, validate_patch
 from .engine import HIST_FIELDS, Engine
 from .mapdata import maps
+from .recorder import Recorder
 
 log = logging.getLogger("vcsmon.web")
 STATIC = Path(__file__).resolve().parent / "static"
@@ -73,6 +77,9 @@ class App:
         self.sse_count = 0
         self.sse_lock = threading.Lock()
         self.httpd: ThreadingHTTPServer | None = None
+        if engine.recorder is None:
+            engine.recorder = Recorder(store, engine.event)
+        self.recorder: Recorder = engine.recorder
 
     def serve(self, port: int, bind: str = "0.0.0.0"):
         app = self
@@ -157,8 +164,10 @@ class _Handler(BaseHTTPRequestHandler):
         self.do_GET()
 
     def do_GET(self):
-        path = self.path.split("?", 1)[0]
+        path, _, qs = self.path.partition("?")
         a = self.app
+        if path == "/api/rec" or path.startswith("/api/rec/"):
+            return self._rec_get(path, urllib.parse.parse_qs(qs))
         if path in ("/", "/index.html"):
             return self._static("index.html")
         if path.startswith("/static/"):
@@ -183,6 +192,78 @@ class _Handler(BaseHTTPRequestHandler):
                              "update_available": _newer(up.latest, __version__),
                              "data_dir": str(a.store.path.parent), "ips": local_ips(),
                              "port": a.store.get("web_port")})
+        return self._err(404, "Bulunamadı")
+
+    # ---------------------------------------------------------------- kayıtlar
+    def _rec_get(self, path, q):
+        rec = self.app.recorder
+        if path == "/api/rec":
+            return self._ok(rec.list())
+        parts = path.split("/")  # ['', 'api', 'rec', id, what]
+        if len(parts) != 5:
+            return self._err(404, "Bulunamadı")
+        rid, what = parts[3], parts[4]
+        try:
+            if what == "notes":
+                return self._ok({"notes": rec.notes(rid)})
+            if what == "data":
+                def f(k):
+                    v = (q.get(k) or [None])[0]
+                    return float(v) if v not in (None, "") else None
+                return self._ok(rec.data(rid, f("t0"), f("t1"), int(f("n") or 2000)))
+            if what == "zip":
+                name = rec.download_name(rid) + ".zip"
+                rec._folder(rid)
+                return self._stream(lambda w: rec.zip_to(rid, w), "application/zip", name)
+            if what == "excel.csv":
+                name = rec.download_name(rid) + " (Excel).csv"
+                gen = rec.excel_lines(rid)
+                return self._stream(lambda w: [w.write(b) for b in gen], "text/csv; charset=utf-8", name)
+        except KeyError as e:
+            return self._err(404, e.args[0] if e.args else "Bulunamadı")
+        except ValueError as e:
+            return self._err(400, str(e))
+        return self._err(404, "Bulunamadı")
+
+    def _stream(self, produce, ctype, filename):
+        """Parça parça (chunked) gönderim: büyük kayıtlar belleğe alınmaz."""
+        self.send_response(200)
+        self.send_header("Content-Type", ctype)
+        self.send_header("Transfer-Encoding", "chunked")
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("X-Content-Type-Options", "nosniff")
+        ascii_name = filename.encode("ascii", "replace").decode().replace("?", "_").replace('"', "_")
+        self.send_header("Content-Disposition",
+                         f"attachment; filename=\"{ascii_name}\"; filename*=UTF-8''{urllib.parse.quote(filename)}")
+        self.end_headers()
+        if self.command == "HEAD":
+            return
+        out = _Chunked(self.wfile)
+        try:
+            produce(out)
+            out.close()
+        except (OSError, ValueError) as e:
+            log.warning("İndirme yarıda kaldı: %s", e)
+            self.close_connection = True
+
+    def _rec_post(self, path, body):
+        rec, a, ip = self.app.recorder, self.app, self.client_address[0]
+        try:
+            if path == "/api/rec/start":
+                return self._ok(rec.start(str(body.get("name") or ""), ip))
+            if path == "/api/rec/stop":
+                e = rec.stop(ip)
+                return self._ok({"stopped": e})
+            if path == "/api/rec/rename":
+                return self._ok(rec.rename(body.get("id"), body.get("name")))
+            if path == "/api/rec/note":
+                return self._ok({"notes": rec.note(body.get("id"), body)})
+            if path == "/api/rec/delete":
+                return self._ok({"deleted": rec.delete(body.get("ids"), ip)})
+        except KeyError as e:
+            return self._err(404, e.args[0] if e.args else "Bulunamadı")
+        except (ValueError, TypeError, RuntimeError, OSError) as e:
+            return self._err(400, str(e))
         return self._err(404, "Bulunamadı")
 
     def _static(self, name: str):
@@ -290,9 +371,30 @@ class _Handler(BaseHTTPRequestHandler):
             if maps is not None:
                 a.store.update({"maps": maps})
             return self._ok({"maps": a.store.get("maps")})
+        if path.startswith("/api/rec/"):
+            return self._rec_post(path, body)
         if path == "/api/test":
             return self._ok(a.engine.test_connection())
         if path == "/api/stats/reset":
             a.engine.reset_stats()
             return self._ok()
         return self._err(404, "Bulunamadı")
+
+
+class _Chunked:
+    """HTTP/1.1 chunked yazıcı (zipfile ve üreteçler için dosya benzeri)."""
+
+    def __init__(self, w):
+        self.w = w
+
+    def write(self, b):
+        if b:
+            self.w.write(b"%x\r\n" % len(b) + bytes(b) + b"\r\n")
+        return len(b)
+
+    def flush(self):
+        self.w.flush()
+
+    def close(self):
+        self.w.write(b"0\r\n\r\n")
+        self.w.flush()

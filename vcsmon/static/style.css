@@ -424,3 +424,82 @@ html.fitmode .charts { grid-template-columns: repeat(var(--cols, 2), minmax(0, 1
 .mpm-grid.off { opacity: .4; pointer-events: none; }
 .mpm-both { display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--text-secondary); cursor: pointer; }
 #map-modal .modal { width: min(440px, 100%); }
+
+/* ---------------------------------------------------------------- kayıt */
+.recbox { position: relative; display: flex; align-items: center; gap: 6px; }
+.recbtn { display: inline-flex; align-items: center; gap: 7px; height: 34px; padding: 0 12px; border-radius: 10px; border: 1px solid var(--border);
+  background: var(--surface-1); color: var(--text-secondary); font-weight: 650; font-size: 13px; cursor: pointer; white-space: nowrap; }
+.recbtn:hover { color: var(--text-primary); border-color: var(--border-strong); }
+.recdot { width: 10px; height: 10px; border-radius: 50%; background: var(--critical); flex: none; display: inline-block; }
+.recbtn.on { color: var(--text-primary); font-variant-numeric: tabular-nums; border-color: color-mix(in srgb, var(--critical) 55%, transparent);
+  background: color-mix(in srgb, var(--critical) 13%, var(--surface-1)); }
+.recbtn.on .recdot, .recdot.on { animation: recpulse 1.4s ease-in-out infinite; }
+@keyframes recpulse { 50% { opacity: .3; } }
+input[type=text].rec-note { width: 160px; height: 34px; padding: 0 10px; box-sizing: border-box; transition: width .15s; }
+input[type=text].rec-note:focus { width: 280px; }
+.rec-pop { position: absolute; top: calc(100% + 8px); left: 0; width: 290px; z-index: 45; background: var(--surface-1); border: 1px solid var(--border-strong);
+  border-radius: 14px; padding: 14px; box-shadow: 0 16px 44px rgba(0,0,0,.42); display: flex; flex-direction: column; gap: 6px; }
+.rec-pop .rp-head { display: flex; align-items: center; gap: 8px; margin-bottom: 4px; }
+.rec-pop .rp-head .muted { margin-left: auto; }
+.rec-pop input { width: 100%; box-sizing: border-box; }
+.rec-pop .kv { margin-top: 4px; }
+.rec-pop .actions { display: flex; justify-content: space-between; gap: 8px; margin-top: 8px; }
+.rec-pop .notice { font-size: 12px; padding: 8px 10px; }
+
+/* oynatma çubuğu */
+.replaybar { display: flex; align-items: center; gap: 10px; padding: 6px 16px; flex: none;
+  background: color-mix(in srgb, var(--accent) 11%, var(--surface-1)); border-bottom: 1px solid color-mix(in srgb, var(--accent) 45%, transparent); }
+.rb-tag { display: inline-flex; align-items: center; gap: 6px; font-weight: 700; color: var(--accent); font-size: 12.5px; white-space: nowrap; }
+.rb-tag svg { width: 13px; height: 13px; }
+.rb-name { max-width: 190px; font-size: 13px; }
+.iconbtn.sm { width: 30px; height: 30px; border-radius: 9px; }
+.iconbtn.sm svg { width: 15px; height: 15px; }
+.seg.sm { padding: 2px; flex-wrap: nowrap; }
+.seg.sm button { padding: 3px 8px; font-size: 12px; }
+.rb-time { font-size: 12.5px; white-space: nowrap; color: var(--text-secondary); }
+.rb-track { position: relative; flex: 1; min-width: 160px; height: 28px; cursor: pointer; touch-action: none; }
+#rb-strip { position: absolute; left: 0; top: 11px; width: 100%; height: 6px; border-radius: 3px; background: var(--surface-3); display: block; }
+.rb-marks i { position: absolute; top: 3px; width: 3px; height: 22px; margin-left: -1.5px; background: var(--series-4); border-radius: 2px; cursor: pointer; }
+.rb-marks i::before { content: ""; position: absolute; inset: 0 -5px; }
+.rb-marks i:hover { background: var(--text-primary); }
+.rb-cursor { position: absolute; top: 1px; bottom: 1px; width: 3px; margin-left: -1.5px; background: var(--text-primary); border-radius: 2px; pointer-events: none;
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--bg) 70%, transparent); }
+.rb-note { max-width: 240px; font-size: 12.5px; }
+.rb-note:empty { display: none; }
+.rp-only { display: none; }
+html.replaying .rp-only { display: inline-block; }
+
+/* kayıtlar sayfası */
+.rtable td { padding: 7px 10px; }
+.rtable .rname { display: flex; align-items: center; gap: 8px; min-width: 0; max-width: 420px; }
+.rtable .nowrap { white-space: nowrap; }
+.rtable .nowrap .btn { margin-left: 4px; text-decoration: none; color: inherit; }
+.rtable .nowrap .btn.primary { color: var(--accent-ink); }
+.rtable .nowrap .btn.danger { color: var(--critical); }
+.tagrec { display: inline-flex; align-items: center; gap: 5px; font-size: 11.5px; font-weight: 650; padding: 2px 8px; border-radius: 999px; white-space: nowrap;
+  color: var(--critical); background: color-mix(in srgb, var(--critical) 13%, transparent); }
+.tagrec .recdot { width: 7px; height: 7px; }
+.tagrec.warn { color: var(--warning); background: color-mix(in srgb, var(--warning) 13%, transparent); }
+.linkbtn { border: 0; background: none; color: var(--accent); cursor: pointer; font-weight: 650; padding: 2px 6px; border-radius: 6px; font-variant-numeric: tabular-nums; }
+.linkbtn:hover { background: var(--surface-2); }
+.notelist { display: flex; flex-direction: column; gap: 6px; max-height: 52vh; overflow-y: auto; }
+.nrow { display: grid; grid-template-columns: 86px 1fr 32px; gap: 8px; align-items: center; }
+.nrow input { width: 100%; box-sizing: border-box; }
+.ntime { border: 1px solid var(--border); background: var(--surface-2); border-radius: 8px; padding: 6px 4px; cursor: pointer; font-size: 12.5px; color: var(--accent); }
+.ntime:hover { border-color: var(--accent); }
+.oldlist { max-height: 300px; overflow-y: auto; border: 1px solid var(--border); border-radius: 10px; }
+.orow { display: grid; grid-template-columns: 1fr 140px 80px 80px; gap: 10px; padding: 7px 12px; border-bottom: 1px solid var(--border); font-size: 13px; }
+.orow:last-child { border-bottom: 0; }
+.orow .r { text-align: right; }
+#old-modal .row input { width: 90px; }
+html.fitmode .topbar { gap: 12px; }
+html.fitmode .tab { padding: 6px 12px; }
+#pill-conn > span:last-child { max-width: 190px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.notewrap { position: relative; width: 150px; height: 34px; flex: none; }
+.notewrap input[type=text].rec-note { position: absolute; left: 0; top: 0; width: 150px; z-index: 30; }
+.notewrap input[type=text].rec-note:focus { width: 300px; box-shadow: 0 8px 24px rgba(0,0,0,.35), 0 0 0 3px color-mix(in srgb, var(--accent) 22%, transparent); }
+html.tb-tight1 #ver, html.tb-tight1 #upd { display: none; }
+html.tb-tight2 .bname { display: none; }
+html:not(.fitmode) .replaybar { flex-wrap: wrap; position: sticky; top: 0; z-index: 20; }
+html:not(.fitmode) .rb-track { flex-basis: 100%; order: 10; }
+html:not(.fitmode) .notewrap { width: 130px; }
