@@ -52,6 +52,7 @@ Ayarlar ve günlükler `C:\ProgramData\VCS Monitor\` klasöründedir (`config.js
 | Girdiler | `GVL_VCS.Scope_RPM`, `Comp_P_Suction`, `Comp_T_Suction`, `Comp_P_Cross`, `Comp_P_Dis`, `Comp_T_Dis` (mutlak bar, °C) |
 | Ana çıktılar (LREAL) | `Comp_Stage1/2_Map_mDot`, `Comp_Stage1/2_Map_PR`, `Comp_Stage1/2_Real_mDot` |
 | İkincil çıktılar | `Comp_Stage1/2_Corrected_Speed`, `Comp_Stage1/2_Map_Region` (DINT), `Comp_Stage1/2_Efficiency`, `Comp_Bearing_mDot`, `Comp_T_Dis_Predicted`, `Comp_T_Dis_Error` |
+| Alarm çıktıları (DINT, varsayılan kapalı) | `Comp_Stage1_Alarm`, `Comp_Stage2_Alarm`: `-2` pompaj alarmı, `-1` pompaj uyarısı, `0` normal, `+1` tıkanma uyarısı, `+2` tıkanma alarmı |
 
 1. Değişken adlarını kontrol edip **Kaydet**'e basın.
 2. **Bağlantıyı ve değişkenleri test et** düğmesi PLC'den bir kez okur ve tüm
@@ -67,6 +68,7 @@ Ayarlar ve günlükler `C:\ProgramData\VCS Monitor\` klasöründedir (`config.js
 - **Hesap güncel değilse** (sensör hatası, yakınsamama, bağlantı sorunu):
   - Diğer çıktılar son değerinde kalır.
   - **Harita bölgesi çıktılarına `99` yazılır.** PLC bunu "geçersiz" göstergesi olarak kullanabilir.
+  - Panelde gösterilen **tahmini nokta PLC'ye asla yazılmaz.**
 - **Bölge kodları:** `0` harita içi, `-1` sol (pompaj tarafı), `+1` sağ (tıkanma
   tarafı), `-2` düşük devir, `-3` yüksek devir, `99` geçersiz.
 - **ASV = 1 iken:** varsayılan olarak yazmaya devam edilir, panel "Eğilim" gösterir.
@@ -126,6 +128,41 @@ noktasının bölgesini gösterir:
 
 **Pompaja PR payı** = (aynı debide pompaj hattı PR'ı − çalışma PR'ı) / çalışma PR'ı × 100.
 Hat dosyası değişirse aynı biçimde yeni dosya konup exe yeniden derlenir.
+
+**Tıkanma hattı** = harita hız eğrilerinin sağ uçları (haritada mor kesik çizgi).
+**Tıkanmaya debi payı** = noktanın düzeltilmiş devrindeki eğrinin sağ ucuna kalan debi
+payı [%]; negatifse hat aşılmıştır. Panelde "Pompaj · tıkanma" olarak iki pay birlikte görünür.
+
+### Pompaj ve tıkanma alarmları
+
+| Seviye | Koşul |
+|---|---|
+| Pompaj alarmı (−2) | pompaj hattı aşıldı |
+| Pompaj uyarısı (−1) | kontrol hattı aşıldı |
+| Tıkanma uyarısı (+1) | tıkanmaya debi payı < *Tıkanma uyarı payı* (varsayılan %5) |
+| Tıkanma alarmı (+2) | tıkanma hattı aşıldı |
+
+- Seviye, durum *Alarm gecikmesi* (varsayılan 1 sn) boyunca sürerse yükselir; düzelme
+  3 sn sürünce kendiliğinden kalkar (onay gerekmez). Nokta yoksa son seviye 5 sn tutulur,
+  sonra "bilinmiyor" olur.
+- Gösterim: üst çubukta alarm düğmesi, kart ve harita çerçevesi (sarı uyarı, kırmızı
+  alarm), Olaylar sayfasına giriş, kayıtta `K1/K2 alarm` sütunu. Alarmda tarayıcı her
+  3 sn'de bir ses çıkarır; alarm düğmesine tıklayınca susar (Ayarlar'dan kapatılabilir).
+- Hesap geçersizken tahmini nokta kullanılır; olay metninde "(tahmini nokta)" yazar.
+- Alarmlar yalnızca bildirimdir; vana ya da güvenlik kararı vermez. PLC'ye yazmak için
+  Ayarlar → Çıktı değişkenleri tablosunda alarm satırlarını açın.
+
+### Hesap geçersizken tahmini nokta
+
+Hesap geçersiz olduğunda bile mümkünse haritada **kesik çizgili içi boş halka** ile
+tahmini bir nokta gösterilir; hata metni de durur, kart değerleri italik ve "tahmini"
+etiketlidir. Bu değerler PLC'ye yazılmaz.
+
+| Durum | Tahmin |
+|---|---|
+| Emiş/basma kızgın buhar değil (`NOT_SUPERHEATED`, örn. sensör konumu) | Sıcaklık doyma + 0,5 K kabul edilip tam hesap yapılır |
+| Diğer hatalar (yakınsamama, harita dışı, süre aşımı…) | Haritadan kaba tahmin: statik basınç oranı ve devirden debi; nokta pompaj hattının solundaysa hız eğrisinin sol ucuna konur |
+| Sensör hatası, durmuş kompresör, basınç tablo dışında, basınç sırası yanlış, PR ≤ 1 | Nokta gösterilemez |
 
 ### Ekran düzeni ve yazı boyutu
 
@@ -200,7 +237,7 @@ klasör Ayarlar → Kayıt'tan değiştirilebilir):
 
 | Dosya | İçerik |
 |---|---|
-| `veri.csv` | Her satır bir an: zaman, süre [s], durum, ASV, girdiler, iki kademenin sonuçları, pompaj durumu ve payı, durum kodları, neden. Başlıklar Türkçe ve birimli; virgülle ayrılmış, ondalık ayırıcı nokta. Not Defteri, Excel, Python ile açılır. |
+| `veri.csv` | Her satır bir an: zaman, süre [s], durum, ASV, girdiler, iki kademenin sonuçları, pompaj durumu ve payı, tıkanma payı, alarm seviyesi, tahmini nokta (debi, PR, yöntem), durum kodları, neden. Başlıklar Türkçe ve birimli; virgülle ayrılmış, ondalık ayırıcı nokta. Not Defteri, Excel, Python ile açılır. |
 | `notlar.csv` | No, zaman, süre [s], not. |
 | `bilgi.json` | Ad, başlangıç/bitiş, kayıt hızı, sürüm, bağlantı ve PLC değişken adları. |
 
@@ -265,6 +302,7 @@ protokolünü pyads test sunucusuyla dener (Linux).
 | `vcsmon/plc.py` | ADS (pyads), simülasyon ve simülasyon → PLC kaynakları. |
 | `vcsmon/mapdata.py`, `vcsmon/data/` | Harita devir eğrileri, kontrol hatları ve pompaj bölgesi hesabı. |
 | `vcsmon/engine.py` | Gerçek zamanlı çevrim, istatistik ve olaylar. |
+| `vcsmon/alarms.py` | Pompaj/tıkanma uyarı ve alarm durum makinesi (gecikme, kalkma, olaylar). |
 | `vcsmon/recorder.py` | Kayıt: CSV yazıcı, notlar, oynatma için okuma, ZIP/Excel indirme. |
 | `vcsmon/web.py`, `vcsmon/static/` | Web sunucusu (yalnızca standart kütüphane) ve arayüz. |
 | `vcsmon/winservice.py` | Windows servisi, kurulum sihirbazı, kaldırma. |

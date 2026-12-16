@@ -17,7 +17,8 @@ from collections import deque
 
 from . import __version__
 from .config import INPUTS, INT_OUTPUTS, INVALID_REGION, OUTPUTS, ConfigStore
-from .estimator import Config, FastEstimator, Sample
+from .alarms import Alarms
+from .estimator import EST_KEYS, Config, FastEstimator, Sample
 from .mapdata import surge_status
 from .plc import PlcError, make_source
 
@@ -31,7 +32,7 @@ RESULT_KEYS = [k for k, *_ in OUTPUTS] + [
     "Status", "Reason", "Selection", "Current", "Calculation_Valid", "Show_Point", "Solve_Mode",
     "Status_Word", "Bleed_pct", "Solve_ms", "Function_Calls", "Root_Count", "SH_suc_K",
     "Tt_1in_C", "Tt_2in_C", "P_t1in_barA", "P_t1out_barA", "P_t2in_barA", "P_t2out_barA",
-    "Display_Age_ms", "Last_Valid_Age_ms"]
+    "Display_Age_ms", "Last_Valid_Age_ms", *EST_KEYS, "Est_Mode", "Est_Note"]
 
 HIST_INPUTS = ["RPM", "P_suc_barA", "T_suc_C", "P_cross_barA", "P_dis_barA", "T_dis_C"]
 HIST_RESULTS = ["Mdot_Corr_1", "Mdot_Corr_2", "PR_TT_1", "PR_TT_2", "Mdot_Real_1", "Mdot_Real_2",
@@ -80,6 +81,8 @@ class Engine:
         self._reset_stats()
         self.started_unix = time.time()
         self.recorder = None  # Recorder (app tarafından bağlanır)
+        self.alarms = Alarms(self.event)
+        self._surge = None
 
     # ------------------------------------------------------------------ olaylar
     def event(self, level: str, text: str):
@@ -187,6 +190,7 @@ class Engine:
                         backoff = min(backoff * 2, 10.0)
                 if not src.connected:
                     res = None
+                    self._lines(now_wall, cfg, None)
                     self._record(now_wall, cfg, None, None, "offline", conn_error or "Bağlantı yok")
                     self._publish(cfg, src, conn_error, plc_state, inputs, None, frozen_since, write_error, force=False)
                     self._stop.wait(0.2)
@@ -212,6 +216,7 @@ class Engine:
                     continue
             if plc_state != 5:
                 res = None
+                self._lines(now_wall, cfg, None)
                 self._record(now_wall, cfg, None, None, "offline",
                              f"PLC durumu: {ADS_STATES.get(plc_state, plc_state)}")
                 self._publish(cfg, src, conn_error, plc_state, inputs, None, frozen_since, write_error)
@@ -279,10 +284,12 @@ class Engine:
                     self.n_full += 1
                     self.w_full.add((t_solve - t_read) * 1000)
 
+            self._lines(now_wall, cfg, res)
+
             # ---- yazma
             wrote = False
             if cfg["write_enabled"] and (asv == 0 or cfg["write_when_asv"]):
-                vals_out = self._output_values(cfg, res)
+                vals_out = self._output_values(cfg, res, self.alarms.levels())
                 if vals_out:
                     try:
                         src.write(vals_out)
@@ -330,11 +337,27 @@ class Engine:
 
         self.event("info", "VCS Monitor durdu")
 
+    def _lines(self, now, cfg, res):
+        """Noktanın hatlara göre durumu (geçerli nokta, yoksa tahmini nokta) ve alarmlar."""
+        pts = {}
+        if res is not None:
+            cur = bool(res.get("Current"))
+            pre = "" if cur else "Est_"
+            for i in (1, 2):
+                m, pr, nc = (res.get(f"{pre}{k}_{i}") for k in ("Mdot_Corr", "PR_TT", "RPM_Corr"))
+                if not all(isinstance(v, (int, float)) and math.isfinite(v) for v in (m, pr)) or m <= 0 or pr < 1:
+                    continue
+                st = surge_status(i, m, pr, nc if isinstance(nc, (int, float)) and math.isfinite(nc) else None)
+                if st:
+                    pts[i] = ({**st, "est": not cur}, not cur, bool(cfg["asv"]))
+        self._surge = {str(i): v[0] for i, v in pts.items()} or None
+        self.alarms.update(now, pts, cfg.get("alarm") or {})
+
     def _record(self, t, cfg, inputs, res, q, reason):
         rec = self.recorder
         if rec is not None and rec.active is not None:
             try:
-                rec.offer(t, cfg["asv"], q, inputs, res, reason)
+                rec.offer(t, cfg["asv"], q, inputs, res, reason, self.alarms.levels())
             except Exception as e:  # kayıt hatası hesabı asla durdurmaz
                 log.debug("kayıt: %s", e)
 
@@ -346,7 +369,7 @@ class Engine:
         return msg
 
     @staticmethod
-    def _output_values(cfg, res) -> dict:
+    def _output_values(cfg, res, alarms=None) -> dict:
         outs = cfg["outputs"]
         vals = {}
         current = bool(res and res.get("Current"))
@@ -354,7 +377,9 @@ class Engine:
             o = outs.get(key) or {}
             if not o.get("enabled") or not o.get("name"):
                 continue
-            if key in INT_OUTPUTS:
+            if key.startswith("Alarm_"):
+                vals[o["name"]] = int((alarms or {}).get(int(key[-1]), 0))
+            elif key in INT_OUTPUTS:
                 v = res.get(key) if current else INVALID_REGION
                 vals[o["name"]] = int(v) if v is not None else INVALID_REGION
             elif current:
@@ -416,8 +441,8 @@ class Engine:
             "inputs": inputs if connected else None,
             "frozen_s": round(now - frozen_since, 1) if frozen_since else 0,
             "result": r,
-            "surge": ({str(i): surge_status(i, r.get(f"Mdot_Corr_{i}"), r.get(f"PR_TT_{i}")) for i in (1, 2)}
-                      if r and r.get("Current") else None),
+            "surge": self._surge if res is not None else None,
+            "alarm": self.alarms.state(),
             "quality": q,
             "stats": self.stats(),
             "events": list(self.events)[-25:],
@@ -427,7 +452,7 @@ class Engine:
         if hist and inputs is not None:
             row = [st["t"]] + [_clean(inputs.get(k)) for k in HIST_INPUTS]
             row += [(_clean(res.get(k)) if res and res.get("Current") else None) for k in HIST_RESULTS]
-            sg = st["surge"] or {}
+            sg = (st["surge"] or {}) if res and res.get("Current") else {}
             row += [_clean((sg.get(i) or {}).get("margin_pct")) for i in ("1", "2")]
             row += [round(res["Solve_ms"], 3) if res else None, QUALITY_CODE[q]]
             self.history.append(row)

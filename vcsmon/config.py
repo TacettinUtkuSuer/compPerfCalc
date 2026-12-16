@@ -41,8 +41,10 @@ OUTPUTS = [
     ("Mdot_Bearing", "Yatak debisi", "kg/s", "aux"),
     ("T_dis_pred_C", "Tahmini basma sıcaklığı", "°C", "aux"),
     ("Delta_T_dis_K", "Basma sıcaklığı hatası", "K", "aux"),
+    ("Alarm_1", "Kademe 1 alarm", "DINT", "alarm"),
+    ("Alarm_2", "Kademe 2 alarm", "DINT", "alarm"),
 ]
-INT_OUTPUTS = {"Region_1", "Region_2"}
+INT_OUTPUTS = {"Region_1", "Region_2", "Alarm_1", "Alarm_2"}
 INVALID_REGION = 99
 
 # ADS sembol adlarında TwinCAT proje adı (PLC1.) yer almaz.
@@ -70,6 +72,8 @@ _DEFAULT_OUT = {
     "Mdot_Bearing": "GVL_VCS.Comp_Bearing_mDot",
     "T_dis_pred_C": "GVL_VCS.Comp_T_Dis_Predicted",
     "Delta_T_dis_K": "GVL_VCS.Comp_T_Dis_Error",
+    "Alarm_1": "GVL_VCS.Comp_Stage1_Alarm",
+    "Alarm_2": "GVL_VCS.Comp_Stage2_Alarm",
 }
 
 DEFAULTS = {
@@ -77,7 +81,8 @@ DEFAULTS = {
     "web_bind": "0.0.0.0",
     "connection": {"mode": "ads", "ams_net_id": "169.254.108.133.1.1", "ams_port": 852, "ip": ""},
     "inputs": dict(_DEFAULT_IN),
-    "outputs": {k: {"name": v, "enabled": True} for k, v in _DEFAULT_OUT.items()},
+    # alarm çıktıları varsayılan kapalı: PLC'de değişken yoksa yazma hata verir
+    "outputs": {k: {"name": v, "enabled": not k.startswith("Alarm_")} for k, v in _DEFAULT_OUT.items()},
     "asv": 1,                       # güvenli taraf: teyitsiz
     "write_enabled": False,
     "write_when_asv": True,
@@ -91,7 +96,8 @@ DEFAULTS = {
     "ui": {"push_hz": 10},
     "charts": None,  # Grafikler sayfası düzeni (None = varsayılan düzen)
     "maps": None,  # harita görünümü: {"1": {"mode": "full|focus|fixed", xmin, xmax, ymin, ymax}, "2": ...}
-    "recording": {"rate_hz": 10, "dir": ""},  # kayıt hızı (0 = her çevrim) ve klasörü ("" = veri klasörü\\kayitlar)
+    "recording": {"rate_hz": 10, "dir": ""},
+    "alarm": {"choke_warn_pct": 5.0, "delay_s": 1.0},  # tıkanma uyarı payı [%], alarm gecikmesi [s]  # kayıt hızı (0 = her çevrim) ve klasörü ("" = veri klasörü\\kayitlar)
     "update_check": True,
 }
 
@@ -249,6 +255,16 @@ def validate_patch(patch: dict) -> dict:
         if not lo <= v <= hi:
             raise ValueError(f"Ekran yenileme {lo}-{hi} Hz olmalı")
         out["ui"] = {"push_hz": v}
+    if "alarm" in patch:
+        al = {}
+        for k, (lo, hi, name) in {"choke_warn_pct": (0.0, 50.0, "Tıkanma uyarı payı"),
+                                   "delay_s": (0.0, 30.0, "Alarm gecikmesi")}.items():
+            if k in patch["alarm"]:
+                v = float(patch["alarm"][k])
+                if not (math.isfinite(v) and lo <= v <= hi):
+                    raise ValueError(f"{name} {lo:g}–{hi:g} arasında olmalı")
+                al[k] = v
+        out["alarm"] = al
     if "recording" in patch:
         r = patch["recording"]
         rec = {}

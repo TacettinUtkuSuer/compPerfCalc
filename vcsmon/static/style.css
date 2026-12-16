@@ -503,3 +503,26 @@ html.tb-tight2 .bname { display: none; }
 html:not(.fitmode) .replaybar { flex-wrap: wrap; position: sticky; top: 0; z-index: 20; }
 html:not(.fitmode) .rb-track { flex-basis: 100%; order: 10; }
 html:not(.fitmode) .notewrap { width: 130px; }
+
+/* ---------------------------------------------------------------- kademe kartı: sabit başlık (rozet boyu kartı değiştirmez) */
+.stage h3 { height: 24px; min-height: 24px; max-height: 24px; overflow: hidden; white-space: nowrap; display: flex; align-items: center; gap: 8px; }
+.stage h3 .zonebox { flex: 0 1 auto; min-width: 0; max-width: 64%; display: flex; justify-content: flex-end; }
+.stage h3 .zone { min-width: 0; max-width: 100%; height: 22px; box-sizing: border-box; padding: 0 9px; }
+.zone > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.zone svg { flex: none; }
+.esttag { flex: none; font-size: 11px; font-weight: 700; letter-spacing: .3px; text-transform: none; padding: 1px 7px; border-radius: 6px;
+  color: var(--serious); border: 1px dashed color-mix(in srgb, var(--serious) 70%, transparent); }
+.stage.est .val, .stage.est .sub b { opacity: .8; font-style: italic; }
+.legend i.l-choke { background: repeating-linear-gradient(90deg, var(--series-5) 0 7px, transparent 7px 9px, var(--series-5) 9px 10px, transparent 10px 12px); }
+
+/* alarm vurgusu: kenar gölgesi (yerleşimi değiştirmez) */
+.card.alarm-w { box-shadow: inset 0 0 0 2px var(--warning); }
+.card.alarm-a { box-shadow: inset 0 0 0 2px var(--critical); animation: alarmglow 1.3s ease-in-out infinite; }
+@keyframes alarmglow { 50% { box-shadow: inset 0 0 0 2px var(--critical), 0 0 18px color-mix(in srgb, var(--critical) 45%, transparent); } }
+.pill.alarm { cursor: pointer; font-weight: 700; font-size: 12.5px; white-space: nowrap; }
+.pill.alarm svg { width: 14px; height: 14px; }
+.pill.alarm > span { max-width: 230px; overflow: hidden; text-overflow: ellipsis; }
+.pill.alarm.w { color: var(--warning); border-color: color-mix(in srgb, var(--warning) 60%, transparent); background: color-mix(in srgb, var(--warning) 12%, var(--surface-1)); }
+.pill.alarm.a { color: #fff; border-color: var(--critical); background: var(--critical); animation: recpulse 1.1s ease-in-out infinite; }
+.pill.alarm.a.muted { animation: none; }
+:root[data-theme="light"] .pill.alarm.w { color: #8a5d00; }

@@ -69,11 +69,18 @@ for _i in (1, 2):
                 (f"RPM_Corr_{_i}", f"K{_i} düzeltilmiş devir [rpm]", 1, 1),
                 (f"Region_{_i}", f"K{_i} harita bölgesi", 0, 1),
                 (f"Zone_{_i}", f"K{_i} pompaj durumu", None, 1),
-                (f"Margin_{_i}", f"K{_i} pompaja PR payı [%]", 2, 1)]
+                (f"Margin_{_i}", f"K{_i} pompaja PR payı [%]", 2, 1),
+                (f"Choke_{_i}", f"K{_i} tıkanmaya debi payı [%]", 2, 1),
+                (f"Alarm_{_i}", f"K{_i} alarm", 0, 1)]
 COLUMNS += [("Mdot_Bearing", "Yatak debisi [kg/s]", 6, 1), ("Bleed_pct", "Yatak payı [%]", 3, 1),
             ("SH_suc_K", "Emiş kızgınlığı [K]", 3, 1), ("T_dis_pred_C", "Tahmini basma sıcaklığı [°C]", 3, 1),
             ("Delta_T_dis_K", "Basma sıcaklığı hatası [K]", 3, 1), ("solve_ms", "Çözüm süresi [ms]", 3, 1),
+            ("Est_Mdot_Corr_1", "K1 tahmini harita debisi [kg/s]", 5, 1), ("Est_PR_TT_1", "K1 tahmini basınç oranı [-]", 5, 1),
+            ("Est_Mdot_Corr_2", "K2 tahmini harita debisi [kg/s]", 5, 1), ("Est_PR_TT_2", "K2 tahmini basınç oranı [-]", 5, 1),
+            ("Est_Mode", "Tahmin yöntemi", None, 1),
             ("Status", "Durum kodları", None, 1), ("Reason", "Neden", None, 1)]
+EST_TR = {"SAT": "doymuş buhar kabulü", "MAP": "haritadan kaba tahmin"}
+EST_REC = ("Est_Mdot_Corr_1", "Est_PR_TT_1", "Est_Mdot_Corr_2", "Est_PR_TT_2")
 HEADER = [c[1] for c in COLUMNS]
 TEXT_COLS = {c[1] for c in COLUMNS if c[2] is None and c[0] != "t"}  # Excel'de ondalığı değişmeyenler
 
@@ -82,7 +89,8 @@ REC_FIELDS = (["t"] + IN_KEYS +
               ["Mdot_Corr_1", "Mdot_Corr_2", "PR_TT_1", "PR_TT_2", "Mdot_Real_1", "Mdot_Real_2",
                "Eta_1", "Eta_2", "Delta_T_dis_K", "RPM_Corr_1", "RPM_Corr_2", "Mdot_Bearing", "T_dis_pred_C",
                "Margin_1", "Margin_2", "solve_ms", "q"] +
-              ["el", "asv", "Region_1", "Region_2", "Zone_1", "Zone_2", "Bleed_pct", "SH_suc_K", "Status", "Reason"])
+              ["el", "asv", "Region_1", "Region_2", "Zone_1", "Zone_2", "Bleed_pct", "SH_suc_K", "Status", "Reason",
+               "Choke_1", "Choke_2", "Alarm_1", "Alarm_2", *EST_REC, "Est_Mode"])
 EL_I = REC_FIELDS.index("el")
 NOTE_HEADER = ["No", "Zaman", "Süre [s]", "Not"]
 
@@ -290,7 +298,7 @@ class Recorder:
         return self.entry(rec.folder)
 
     # ------------------------------------------------------------------ motor tarafı (hızlı yol)
-    def offer(self, t: float, asv, quality: str, inputs, res, reason=None):
+    def offer(self, t: float, asv, quality: str, inputs, res, reason=None, alarm=None):
         """Motor her çevrimde çağırır. Hiçbir zaman beklemez."""
         rec = self.active
         if rec is None or rec.stopping.is_set():
@@ -303,16 +311,18 @@ class Recorder:
             cur = bool(res.get("Current"))
             vals = tuple(res.get(k) for k in RES_KEYS) if cur else None
             extra = (res.get("Solve_ms"), res.get("Status"), res.get("Reason") or reason)
+            est = None if cur or not res.get("Est_Mode") else (tuple(res.get(k) for k in EST_REC), res.get("Est_Mode"))
         else:
-            vals, extra = None, (None, None, reason)
+            vals, extra, est = None, (None, None, reason), None
+        al = (alarm.get(1, 0), alarm.get(2, 0)) if alarm else (0, 0)
         try:
-            rec.q.put_nowait((t, asv, quality, ins, vals, extra))
+            rec.q.put_nowait((t, asv, quality, ins, vals, extra, est, al))
         except queue.Full:
             rec.dropped += 1
 
     # ------------------------------------------------------------------ yazıcı iş parçacığı
     def _format(self, rec: _Rec, item, cache):
-        t, asv, quality, ins, vals, (solve_ms, status, reason) = item
+        t, asv, quality, ins, vals, (solve_ms, status, reason), est, al = item
         el = t - rec.t0
         rec.last_el = el
         sec = int(t)
@@ -331,11 +341,11 @@ class Recorder:
         for i in (1, 2):
             m, p = _num(r.get(f"Mdot_Corr_{i}")), _num(r.get(f"PR_TT_{i}"))
             eta, reg = _num(r.get(f"Eta_{i}")), _num(r.get(f"Region_{i}"))
-            zone, margin = "", None
+            zone, margin, choke = "", None, None
             if m is not None and p is not None:
-                s = surge_status(i, m, p)
+                s = surge_status(i, m, p, _num(r.get(f"RPM_Corr_{i}")))
                 if s:
-                    zone, margin = ZONE_TR.get(s["zone"], ZONE_NONE), s["margin_pct"]
+                    zone, margin, choke = ZONE_TR.get(s["zone"], ZONE_NONE), s["margin_pct"], s.get("choke_pct")
             for v, d in ((m, 5), (p, 5), (_num(r.get(f"Mdot_Real_{i}")), 5)):
                 row.append("" if v is None else f"{v:.{d}f}")
             row.append("" if eta is None else f"{eta * 100:.3f}")
@@ -344,11 +354,20 @@ class Recorder:
             row.append("" if reg is None else str(int(reg)))
             row.append(zone)
             row.append("" if margin is None else f"{margin:.2f}")
+            row.append("" if choke is None else f"{choke:.2f}")
+            row.append(str(int(al[i - 1])))
         for k, d in (("Mdot_Bearing", 6), ("Bleed_pct", 3), ("SH_suc_K", 3), ("T_dis_pred_C", 3), ("Delta_T_dis_K", 3)):
             v = _num(r.get(k))
             row.append("" if v is None else f"{v:.{d}f}")
         v = _num(solve_ms)
         row.append("" if v is None else f"{v:.3f}")
+        if est:
+            for v in est[0]:
+                v = _num(v)
+                row.append("" if v is None else f"{v:.5f}")
+            row.append(EST_TR.get(est[1], est[1] or ""))
+        else:
+            row += [""] * 5
         row.append("" if not status or status == "OK" else str(status))
         row.append(str(reason) if reason else "")
         return row
@@ -660,6 +679,7 @@ class Recorder:
         key2head = {k: h for k, h, *_ in COLUMNS}
         q_rev = {v: QUALITY_CODE[k] for k, v in QUALITY_TR.items()}
         z_rev = {v: k for k, v in ZONE_TR.items()}
+        e_rev = {v: k for k, v in EST_TR.items()}
 
         def num(s):
             return float(s) if s else None
@@ -678,6 +698,8 @@ class Recorder:
                 out.append((col.get("Durum"), lambda s: q_rev.get(s, 0)))
             elif k.startswith("Zone_"):
                 out.append((col.get(key2head[k]), lambda s: z_rev.get(s, "none" if s else None)))
+            elif k == "Est_Mode":
+                out.append((col.get(key2head[k]), lambda s: e_rev.get(s, s or None)))
             elif k in ("Status", "Reason"):
                 out.append((col.get(key2head[k]), text))
             elif k.startswith("Eta_"):

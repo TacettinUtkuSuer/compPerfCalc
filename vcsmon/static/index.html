@@ -60,6 +60,7 @@
       <div class="actions"><button class="btn sm" id="rp-list">Kayıtlar</button><button class="btn sm danger" id="rp-stop"><svg><use href="#i-stop"/></svg>Kaydı durdur</button></div>
     </div>
   </div>
+  <button class="pill alarm hidden" id="pill-alarm" title="Alarm sesini sustur"><svg><use href="#i-alert"/></svg><span></span></button>
   <span class="pill" id="pill-conn" title="PLC bağlantısı"><span class="dot"></span><span>Bağlanıyor…</span></span>
   <span class="pill" id="pill-write" title="PLC'ye yazma"><span class="dot"></span><span>Yazma</span></span>
   <div class="zoom" title="Yazı ve ekran boyutu (yalnızca bu tarayıcıda saklanır)">
@@ -129,7 +130,7 @@
     <div class="mainarea">
       <div class="grid g2">
         <div class="card stage" style="--c: var(--series-1)" id="stage1">
-          <h3><span class="sw"></span>Kademe 1 <span class="right zone" id="zone1"></span></h3>
+          <h3><span class="sw"></span>Kademe 1 <span class="esttag hidden" id="est1" title="Hesap geçersiz: değerler ve haritadaki nokta tahminidir, PLC'ye yazılmaz">tahmini</span><span class="right zonebox" id="zone1"></span></h3>
           <div class="metrics">
             <div class="metric"><div class="lbl">Harita debisi</div><div class="val" data-k="Mdot_Corr_1" data-d="4">—<small>kg/s</small></div><canvas data-spark="Mdot_Corr_1"></canvas></div>
             <div class="metric"><div class="lbl">Basınç oranı (TT)</div><div class="val" data-k="PR_TT_1" data-d="4">—</div><canvas data-spark="PR_TT_1"></canvas></div>
@@ -138,12 +139,12 @@
           <div class="sub">
             <div>Düzeltilmiş devir<b data-k="RPM_Corr_1" data-d="0" data-u="rpm">—</b></div>
             <div>Verim<b data-k="Eta_1" data-pct="1">—</b></div>
-            <div>Pompaja PR payı<b id="margin1">—</b></div>
+            <div title="Hatlara kalan pay [%]. Pompaj: aynı debide pompaj hattına PR payı. Tıkanma: aynı devirde harita sağ ucuna (tıkanma hattı) debi payı. Negatif = hat aşıldı.">Pompaj · tıkanma<b id="margin1">—</b></div>
             <div>Harita bölgesi<b id="reg1">—</b></div>
           </div>
         </div>
         <div class="card stage" style="--c: var(--series-2)" id="stage2">
-          <h3><span class="sw"></span>Kademe 2 <span class="right zone" id="zone2"></span></h3>
+          <h3><span class="sw"></span>Kademe 2 <span class="esttag hidden" id="est2" title="Hesap geçersiz: değerler ve haritadaki nokta tahminidir, PLC'ye yazılmaz">tahmini</span><span class="right zonebox" id="zone2"></span></h3>
           <div class="metrics">
             <div class="metric"><div class="lbl">Harita debisi</div><div class="val" data-k="Mdot_Corr_2" data-d="4">—<small>kg/s</small></div><canvas data-spark="Mdot_Corr_2"></canvas></div>
             <div class="metric"><div class="lbl">Basınç oranı (TT)</div><div class="val" data-k="PR_TT_2" data-d="4">—</div><canvas data-spark="PR_TT_2"></canvas></div>
@@ -152,17 +153,17 @@
           <div class="sub">
             <div>Düzeltilmiş devir<b data-k="RPM_Corr_2" data-d="0" data-u="rpm">—</b></div>
             <div>Verim<b data-k="Eta_2" data-pct="1">—</b></div>
-            <div>Pompaja PR payı<b id="margin2">—</b></div>
+            <div title="Hatlara kalan pay [%]. Pompaj: aynı debide pompaj hattına PR payı. Tıkanma: aynı devirde harita sağ ucuna (tıkanma hattı) debi payı. Negatif = hat aşıldı.">Pompaj · tıkanma<b id="margin2">—</b></div>
             <div>Harita bölgesi<b id="reg2">—</b></div>
           </div>
         </div>
       </div>
       <div class="grid g2 maps">
-        <div class="card flexcol">
+        <div class="card flexcol" id="mapcard1">
           <h3>Kademe 1 haritası <span class="right legend maplegend"></span><button class="mapcfg" data-map="1" title="Harita görünümü (eksen sınırları)"><svg><use href="#i-gear"/></svg></button></h3>
           <div class="chart fill" id="map1"></div>
         </div>
-        <div class="card flexcol">
+        <div class="card flexcol" id="mapcard2">
           <h3>Kademe 2 haritası <span class="right legend maplegend"></span><button class="mapcfg" data-map="2" title="Harita görünümü (eksen sınırları)"><svg><use href="#i-gear"/></svg></button></h3>
           <div class="chart fill" id="map2"></div>
         </div>
@@ -285,6 +286,23 @@
           <span class="help">Yalnızca arayüzü etkiler; hesap hızından bağımsızdır.</span></div>
       </div>
       <div class="row mt"><button class="tgl" id="s-upd" role="switch"></button><div><b>Yeni sürüm kontrolü</b><div class="muted tiny">İnternet varsa GitHub'daki son sürüm kontrol edilir.</div></div></div>
+    </div>
+
+    <div class="section-title">Pompaj ve tıkanma alarmları</div>
+    <div class="card">
+      <div class="grid g3">
+        <div class="field"><label for="s-chokewarn">Tıkanma uyarı payı (%)</label><input type="number" id="s-chokewarn" min="0" max="50" step="0.5">
+          <span class="help">Nokta, kendi devrindeki harita sağ ucuna (tıkanma hattı) debice bu paydan fazla yaklaşınca uyarı verilir; ucu aşınca alarm.</span></div>
+        <div class="field"><label for="s-alarmdelay">Alarm gecikmesi (sn)</label><input type="number" id="s-alarmdelay" min="0" max="30" step="0.5">
+          <span class="help">Uyarı/alarm, durum bu süre boyunca sürerse verilir; geri dönüş 3 sn sürmelidir. Gürültüde yanıp sönmeyi önler.</span></div>
+        <div class="field"><label>Alarm sesi</label>
+          <div class="row"><button class="tgl" id="s-sound" role="switch"></button><span class="muted tiny">Yalnızca bu tarayıcıda. Alarmda (±2) her 3 sn'de bir uyarı sesi; üst çubuktaki alarm düğmesine tıklayınca susar.</span></div></div>
+      </div>
+      <div class="notice mt"><svg><use href="#i-info"/></svg><div>
+        Pompaj tarafı: <b>kontrol hattı aşılınca uyarı</b>, <b>pompaj hattı aşılınca alarm</b>. Tıkanma tarafı: harita sağ ucuna yaklaşınca uyarı, aşınca alarm.
+        Hesap geçersizken tahmini nokta kullanılır (olayda "tahmini nokta" yazar). Alarmlar yalnızca bildirimdir; vana ya da güvenlik kararı vermez.
+        PLC'ye yazmak için Çıktı değişkenleri tablosundaki <i>alarm</i> satırlarını açın: −2 pompaj alarmı, −1 pompaj uyarısı, 0 normal, +1 tıkanma uyarısı, +2 tıkanma alarmı.
+      </div></div>
     </div>
 
     <div class="section-title">Kayıt</div>

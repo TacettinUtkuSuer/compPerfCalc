@@ -161,7 +161,8 @@
       this.c.addEventListener("mouseleave", () => { this.hover = null; this.tip.style.display = "none"; this.draw(); });
       new ResizeObserver(() => this.draw()).observe(el);
     }
-    // point/trail yalnızca GEÇERLİ noktalardır (geçersiz sonuç haritayı etkilemez); msg: geçersizlik açıklaması
+    // trail yalnızca GEÇERLİ noktalardır. valid=false iken point, hesap geçersizken bulunan
+    // TAHMİNİ noktadır (kesikli, içi boş çizilir); msg: geçersizlik açıklaması
     set(point, trail, valid, info, msg) { this.point = point; this.trail = trail; this.valid = valid; this.info = info; this.msg = msg || ""; this.draw(); }
     // görünüm: full (tam harita) | focus (çalışma noktasına odaklı) | fixed (kullanıcı sınırları)
     setView(v) { this.view = v && v.mode ? v : { mode: "full" }; this.draw(); }
@@ -224,7 +225,7 @@
       }
       // güvenli / kontrol / pompaj hatları (Stage1_and_2_Lines.txt)
       // (hat adları kart başlığındaki açıklamada)
-      const CTRL = [["safe", C.good, [2, 3]], ["check", C.serious, [5, 4]], ["surge", C.critical, [8, 4]]];
+      const CTRL = [["safe", C.good, [2, 3]], ["check", C.serious, [5, 4]], ["surge", C.critical, [8, 4]], ["choke", C["--series-5"], [9, 3, 2, 3]]];
       for (const [k, color, dash] of CTRL) {
         const pts = this.map[k]; if (!pts) continue;
         ctx.setLineDash(dash); ctx.strokeStyle = color; ctx.lineWidth = 1.75;
@@ -255,12 +256,19 @@
           ctx.beginPath(); ctx.arc(px, py, 11, 0, 7); ctx.fillStyle = col; ctx.globalAlpha = .18; ctx.fill(); ctx.globalAlpha = 1;
           ctx.beginPath(); ctx.arc(px, py, 6, 0, 7); ctx.fillStyle = col; ctx.fill(); ctx.lineWidth = 2; ctx.strokeStyle = C.surface; ctx.stroke();
         } else {
-          ctx.beginPath(); ctx.arc(px, py, 6, 0, 7); ctx.lineWidth = 2; ctx.strokeStyle = C.text3; ctx.setLineDash([3, 3]); ctx.stroke(); ctx.setLineDash([]);
+          // tahmini nokta: içi boş, kesikli halka + merkez
+          ctx.beginPath(); ctx.arc(px, py, 9, 0, 7); ctx.fillStyle = col; ctx.globalAlpha = .12; ctx.fill(); ctx.globalAlpha = 1;
+          ctx.beginPath(); ctx.arc(px, py, 8, 0, 7); ctx.lineWidth = 2.25; ctx.strokeStyle = col; ctx.setLineDash([3.5, 3]); ctx.stroke(); ctx.setLineDash([]);
+          ctx.beginPath(); ctx.arc(px, py, 2.2, 0, 7); ctx.fillStyle = col; ctx.fill();
         }
       }
       ctx.restore();
       // geçersizlik bildirimi: nokta çizilmez, harita tam ve temiz kalır
       let note = !this.valid && this.msg ? this.msg : "", noteCol = C.critical;
+      if (note && this.point) {
+        const [x, y] = this.point;
+        if (x < xt.lo || x > xt.hi || y < yt.lo || y > yt.hi) note += " · tahmini nokta görünüm dışında";
+      }
       if (!note && this.valid && this.point) {
         const [x, y] = this.point;
         if (x < xt.lo || x > xt.hi || y < yt.lo || y > yt.hi) { note = "Çalışma noktası görünüm dışında (⚙ ile sınırları değiştirin)"; noteCol = C.serious; }
@@ -279,7 +287,7 @@
         if (hx < pad.l || hx > pad.l + pw || hy < pad.t || hy > pad.t + ph) { this.tip.style.display = "none"; return; }
         let html;
         if (this.point && Math.hypot(hx - X(this.point[0]), hy - Y(this.point[1])) < 16 && this.info) {
-          html = `<div class="t">Çalışma noktası</div>` + this.info;
+          html = `<div class="t">${this.valid ? "Çalışma noktası" : "Tahmini nokta (hesap geçersiz)"}</div>` + this.info;
         } else {
           const mx = IX(hx), my = IY(hy);
           let near = null, nd = Infinity;

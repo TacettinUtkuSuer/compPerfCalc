@@ -109,11 +109,25 @@
     else txt = (el.dataset.sign && v > 0 ? "+" : "") + fmt(v, d) + (el.dataset.u && v != null ? " " + el.dataset.u : "");
     if (unit) el.firstChild.nodeValue = txt; else el.textContent = txt;
   }
-  function zoneHtml(z) {
-    if (!z) return "";
-    const m = ZONE[z.zone] || ["neutral", "i-info", "Hat aralığı dışı"];
-    return `<span class="zone ${m[0]}"><svg><use href="#${m[1]}"/></svg>${m[2]}</span>`;
+  // rozet önceliği alarm seviyesiyle aynı: pompaj > tıkanma aşıldı > kontrol > tıkanmaya yakın > diğer
+  const chokeWarn = () => (S.cfg && S.cfg.alarm ? S.cfg.alarm.choke_warn_pct : 5);
+  function zoneInfo(z) {
+    if (!z) return null;
+    const ck = z.choke_pct;
+    if (z.zone === "surge") return ZONE.surge;
+    if (ck != null && ck < 0) return ["critical", "i-wave", "Tıkanma hattı aşıldı"];
+    if (z.zone === "check") return ZONE.check;
+    if (ck != null && ck < chokeWarn()) return ["warning", "i-alert", "Tıkanmaya yakın"];
+    return ZONE[z.zone] || ["neutral", "i-info", "Hat aralığı dışı"];
   }
+  function zoneHtml(z) {
+    const m = zoneInfo(z); if (!m) return "";
+    const tip = m[2] === "Hat aralığı dışı" ? "Nokta, pompaj/kontrol/güvenli hatlarının tanımlı debi aralığı dışında" : m[2];
+    return `<span class="zone ${m[0]}" title="${esc(tip)}"><svg><use href="#${m[1]}"/></svg><span>${m[2]}</span></span>`;
+  }
+  const EST_BASE = ["Mdot_Corr", "PR_TT", "Mdot_Real", "RPM_Corr", "Eta"];
+  // hesap geçersizken kademe için tahmini değer var mı
+  const hasEst = (r, i) => !!(r && !r.Current && r.Est_Mode && r["Est_Mdot_Corr_" + i] != null && r["Est_PR_TT_" + i] != null);
   // nedeni Türkçeleştir; "KOD: açıklama" biçiminde açıklamayı göster
   function reasonText(x) {
     const m = /^([A-Z_]+):\s*(.*)$/.exec(x);
@@ -155,7 +169,7 @@
     } else if (c.connected) { cdot = "warning"; ctext = "PLC " + (c.plc_state || "?"); }
     pc.querySelector(".dot").className = "dot " + cdot; pc.title = c.error || c.target;
     if (pc.lastElementChild.textContent !== ctext) { pc.lastElementChild.textContent = ctext; requestAnimationFrame(fitTopbar); }
-    renderAsv(st.asv); renderWrite(st); renderRec(st.rec);
+    renderAsv(st.asv); renderWrite(st); renderRec(st.rec); renderAlarm(st.alarm);
     if (st.hist && (!S.hist.length || st.hist[0] > S.hist[S.hist.length - 1][0])) {
       S.hist.push(st.hist);
       if (S.hist.length > 6000) S.hist.splice(0, S.hist.length - 6000);
@@ -174,7 +188,7 @@
     b.innerHTML = `<svg><use href="#${q[1]}"/></svg><span>${esc(label)}</span>`;
     let reason = "";
     if (st.quality === "offline") reason = c.error || "";
-    else if (r && r.Reason) reason = reasonText(r.Reason);
+    else if (r && r.Reason) reason = reasonText(r.Reason) + (r.Est_Note ? " — " + r.Est_Note : "");
     const re = $("#st-reason"); re.textContent = reason; re.title = reason;
     const MODE = { TRACK: "Takip", FULL: "Tam arama", ASV: "ASV açık" };
     $("#st-mode").textContent = st.replay ? `Kayıt · ${clock(st.t)} · ASV ${st.asv ? 1 : 0}` :
@@ -187,14 +201,25 @@
       .map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join("");
     // değerler
     const stale = !r || !r.Current;
-    $$("[data-k]").forEach((el) => setVal(el, r ? r[el.dataset.k] : null));
+    const estOn = { 1: hasEst(r, 1), 2: hasEst(r, 2) };
+    $$("[data-k]").forEach((el) => {
+      const k = el.dataset.k, m = /^(\w+)_([12])$/.exec(k);
+      const useEst = m && estOn[m[2]] && EST_BASE.includes(m[1]);
+      setVal(el, r ? r[useEst ? "Est_" + k : k] : null);
+    });
+    const al = st.alarm || {};
     for (const i of [1, 2]) {
-      $("#stage" + i).classList.toggle("stale", stale);
+      const card = $("#stage" + i);
+      card.classList.toggle("stale", stale && !estOn[i]); card.classList.toggle("est", estOn[i]);
+      $("#est" + i).classList.toggle("hidden", !estOn[i]);
       const g = r ? r["Region_" + i] : null;
       $("#reg" + i).textContent = g == null ? "—" : `${g} · ${REGION_TR[g] || ""}`;
       const z = st.surge && st.surge[i];
-      $("#zone" + i).innerHTML = zoneHtml(z);
-      $("#margin" + i).textContent = z && z.margin_pct != null ? fmt(z.margin_pct, 1) + " %" : "—";
+      const zh = zoneHtml(z); if ($("#zone" + i).dataset.h !== zh) { $("#zone" + i).innerHTML = zh; $("#zone" + i).dataset.h = zh; }
+      $("#margin" + i).textContent = z ? `${z.margin_pct != null ? fmt(z.margin_pct, 0) : "—"} · ${z.choke_pct != null ? fmt(z.choke_pct, 0) : "—"} %` : "—";
+      $("#margin" + i).title = z ? `Pompaja PR payı ${fmt(z.margin_pct, 1)} %\nTıkanmaya debi payı ${fmt(z.choke_pct, 1)} %` : "";
+      const lv = Math.abs((al[i] || {}).level || 0);
+      for (const el of [card, $("#mapcard" + i)]) { el.classList.toggle("alarm-w", lv === 1); el.classList.toggle("alarm-a", lv === 2); }
     }
     // girdiler
     const ins = st.inputs || {};
@@ -223,13 +248,17 @@
         if (ok) S.okAt = now; else if (!S.okAt) S.okAt = 0;
         const stale = !ok && now - S.okAt > 3000;  // kısa kesintilerde iz kalır, uzun geçersizlikte silinir
         const trail = stale ? [] : recent.filter((x) => x[mx] != null && x[mx] > 0 && x[pr] >= 1).map((x) => [x[mx], x[pr]]);
-        const pt = ok ? [r["Mdot_Corr_" + i], r["PR_TT_" + i]] : null;
+        // geçersizken: hesap mümkünse tahmini nokta (kesikli) + hata mesajı
+        const est = !ok && hasEst(r, i), P = ok ? "" : est ? "Est_" : null;
+        const pt = P !== null ? [r[P + "Mdot_Corr_" + i], r[P + "PR_TT_" + i]] : null;
         const why = ok ? "" : S.st && S.st.quality === "offline" ? (S.st.conn.error || "Bağlantı yok / PLC çalışmıyor") :
-          r && r.Reason ? "Geçersiz: " + reasonText(r.Reason) : "Geçersiz: ilk çözüm yok";
+          (r && r.Reason ? "Geçersiz: " + reasonText(r.Reason) : "Geçersiz: ilk çözüm yok") + (est ? " · tahmini nokta" : "");
         const z = S.st && S.st.surge && S.st.surge[i];
-        const info = r ? `<div class="r">Harita debisi<b>${fmt(r["Mdot_Corr_" + i], 4)} kg/s</b></div><div class="r">PR (TT)<b>${fmt(r["PR_TT_" + i], 4)}</b></div>` +
-          `<div class="r">Düz. devir<b>${fmt(r["RPM_Corr_" + i], 0)} rpm</b></div><div class="r">Verim<b>${fmt(r["Eta_" + i] * 100, 1)} %</b></div>` +
-          (z && z.margin_pct != null ? `<div class="r">Pompaja PR payı<b>${fmt(z.margin_pct, 1)} %</b></div>` : "") : "";
+        const info = pt ? `<div class="r">Harita debisi<b>${fmt(r[P + "Mdot_Corr_" + i], 4)} kg/s</b></div><div class="r">PR (TT)<b>${fmt(r[P + "PR_TT_" + i], 4)}</b></div>` +
+          `<div class="r">Düz. devir<b>${fmt(r[P + "RPM_Corr_" + i], 0)} rpm</b></div><div class="r">Verim<b>${fmt(r[P + "Eta_" + i] * 100, 1)} %</b></div>` +
+          (z && z.margin_pct != null ? `<div class="r">Pompaja PR payı<b>${fmt(z.margin_pct, 1)} %</b></div>` : "") +
+          (z && z.choke_pct != null ? `<div class="r">Tıkanmaya debi payı<b>${fmt(z.choke_pct, 1)} %</b></div>` : "") +
+          (est && r.Est_Note ? `<div class="r" style="max-width:280px;white-space:normal">${esc(r.Est_Note)}</div>` : "") : "";
         m.set(pt, trail, ok, info, why);
       });
     } else if (view === "view-charts") {
@@ -489,7 +518,7 @@
     $("#in-table").innerHTML = m.inputs.map((x) => `<tr><td>${x.label}</td><td class="muted">${x.unit}</td><td><input type="text" class="mono" data-in="${x.key}" value="${esc(c.inputs[x.key])}"></td></tr>`).join("");
     let html = "", grp = "";
     for (const x of m.outputs) {
-      if (x.group !== grp) { grp = x.group; html += `<tr class="grp"><td colspan="4">${grp === "main" ? "Ana çıktılar" : "İkincil çıktılar"}</td></tr>`; }
+      if (x.group !== grp) { grp = x.group; html += `<tr class="grp"><td colspan="4">${grp === "main" ? "Ana çıktılar" : grp === "alarm" ? "Alarm çıktıları (−2 pompaj alarmı, −1 pompaj uyarısı, 0 normal, +1 tıkanma uyarısı, +2 tıkanma alarmı)" : "İkincil çıktılar"}</td></tr>`; }
       const o = c.outputs[x.key];
       html += `<tr><td><button class="tgl ${o.enabled ? "on" : ""}" data-oen="${x.key}" role="switch"></button></td><td>${x.label}</td><td class="muted">${x.unit === "DINT" ? "DINT" : x.unit + " · LREAL"}</td><td><input type="text" class="mono" data-out="${x.key}" value="${esc(o.name)}"></td></tr>`;
     }
@@ -499,6 +528,8 @@
     const cy = c.cycle;
     $("#s-min").value = cy.min_interval_ms; $("#s-budget").value = cy.budget_ms; $("#s-full").value = cy.full_search_ms;
     $("#s-filter").value = cy.filter; $("#s-frozen").value = cy.frozen_s; $("#s-push").value = c.ui.push_hz;
+    const ac = c.alarm || { choke_warn_pct: 5, delay_s: 1 };
+    $("#s-chokewarn").value = ac.choke_warn_pct; $("#s-alarmdelay").value = ac.delay_s; $("#s-sound").classList.toggle("on", soundOn());
     const rc = c.recording || { rate_hz: 10, dir: "" };
     setRate(rc.rate_hz); $("#s-recdir").value = rc.dir || "";
     // paneldeki girdi listesi
@@ -515,6 +546,7 @@
       inputs: ins, outputs: outs,
       cycle: { min_interval_ms: +$("#s-min").value, budget_ms: +$("#s-budget").value, full_search_ms: +$("#s-full").value, filter: +$("#s-filter").value, frozen_s: +$("#s-frozen").value },
       ui: { push_hz: +$("#s-push").value },
+      alarm: { choke_warn_pct: +$("#s-chokewarn").value, delay_s: +$("#s-alarmdelay").value },
       recording: { rate_hz: +($("#s-rate .active") || { dataset: { v: 10 } }).dataset.v, dir: $("#s-recdir").value.trim() },
       write_when_asv: $("#s-wasv").classList.contains("on"), update_check: $("#s-upd").classList.contains("on"),
     };
@@ -551,6 +583,51 @@
     out.innerHTML = head + `<table class="mt"><thead><tr><th>Sembol</th><th>Tip</th><th class="r">Okunan değer</th></tr></thead><tbody>${rows}</tbody></table>` + (vals._error ? `<div class="err-text">${esc(vals._error)}</div>` : "");
   });
 
+
+
+  /* ------------------------------------------------------------------ alarm göstergesi ve sesi (canlı) */
+  const ALV = { "-2": "Pompaj alarmı", "-1": "Pompaj uyarısı", 1: "Tıkanma uyarısı", 2: "Tıkanma alarmı" };
+  let alarmKey = "", muted = false, beepTimer = null, actx = null;
+  const soundOn = () => localStorage.getItem("vcs-alarm-sound") !== "0";
+  function beep() {
+    try {
+      actx = actx || new (window.AudioContext || window.webkitAudioContext)();
+      if (actx.state === "suspended") actx.resume();
+      const t = actx.currentTime;
+      [0, 0.28].forEach((d) => {
+        const o = actx.createOscillator(), g = actx.createGain();
+        o.type = "square"; o.frequency.value = 880; g.gain.setValueAtTime(0.0001, t + d);
+        g.gain.exponentialRampToValueAtTime(0.12, t + d + 0.02); g.gain.exponentialRampToValueAtTime(0.0001, t + d + 0.2);
+        o.connect(g); g.connect(actx.destination); o.start(t + d); o.stop(t + d + 0.22);
+      });
+    } catch (e) { /* ses yok */ }
+  }
+  function renderAlarm(al) {
+    al = al || {};
+    const act = [1, 2].map((i) => ({ i, a: al[i] || {} })).filter((x) => x.a.level);
+    const pill = $("#pill-alarm");
+    const key = act.map((x) => x.i + ":" + x.a.level).join(",");
+    if (key !== alarmKey) {
+      // yeni ya da ağırlaşan alarmda ses yeniden açılır
+      const worse = act.some((x) => Math.abs(x.a.level) === 2 && !alarmKey.includes(x.i + ":" + x.a.level));
+      if (worse) muted = false;
+      alarmKey = key;
+      pill.classList.toggle("hidden", !act.length);
+      if (act.length) {
+        const top = act.reduce((p, c) => (Math.abs(c.a.level) > Math.abs(p.a.level) ? c : p));
+        pill.classList.toggle("a", Math.abs(top.a.level) === 2); pill.classList.toggle("w", Math.abs(top.a.level) === 1);
+        pill.lastElementChild.textContent = act.length > 1 ? act.map((x) => `K${x.i} ${ALV[x.a.level].toLowerCase()}`).join(" · ") : `K${top.i} ${ALV[top.a.level]}`;
+      }
+      requestAnimationFrame(fitTopbar);
+    }
+    const alarmOn = act.some((x) => Math.abs(x.a.level) === 2);
+    pill.title = act.length ? act.map((x) => `Kademe ${x.i}: ${ALV[x.a.level]}${x.a.est ? " (tahmini nokta)" : ""}`).join("\n") + (alarmOn ? (muted ? "\nSes susturuldu" : "\nTıklayın: sesi sustur") : "") : "";
+    pill.classList.toggle("muted", muted);
+    if (alarmOn && !muted && soundOn()) { if (!beepTimer) { beep(); beepTimer = setInterval(beep, 3000); } }
+    else if (beepTimer) { clearInterval(beepTimer); beepTimer = null; }
+  }
+  $("#pill-alarm").onclick = () => { muted = true; if (beepTimer) { clearInterval(beepTimer); beepTimer = null; } if (S.live) renderAlarm(S.live.alarm); toast("Alarm sesi susturuldu (yeni alarmda yeniden çalar)", "ok"); };
+  $("#s-sound").onclick = () => { const on = !soundOn(); localStorage.setItem("vcs-alarm-sound", on ? "1" : "0"); $("#s-sound").classList.toggle("on", on); if (on) beep(); };
 
   /* ------------------------------------------------------------------ yardımcılar: süre / boyut */
   const pad = (n) => String(n).padStart(2, "0");
@@ -812,13 +889,18 @@
     const result = { Current: cur, Calculation_Valid: q === "valid", Status: g("Status") || (cur ? "OK" : ""), Reason: g("Reason") || "",
       Solve_ms: g("solve_ms"), Solve_Mode: "", Root_Count: null, Bleed_pct: g("Bleed_pct"), SH_suc_K: g("SH_suc_K"), Display_Age_ms: cur ? 0 : -1 };
     RES_K.forEach((k) => (result[k] = g(k)));
+    if (!cur && g("Est_Mode")) {
+      result.Est_Mode = g("Est_Mode");
+      for (const i of [1, 2]) { result["Est_Mdot_Corr_" + i] = g("Est_Mdot_Corr_" + i); result["Est_PR_TT_" + i] = g("Est_PR_TT_" + i); }
+    }
     const inputs = {}; IN_K.forEach((k) => (inputs[k] = g(k)));
-    const zone = (i) => { const z = g("Zone_" + i), m = g("Margin_" + i); return z == null && m == null ? null : { zone: z === "none" ? null : z, margin_pct: m }; };
+    const zone = (i) => { const z = g("Zone_" + i), m = g("Margin_" + i), ck = g("Choke_" + i); return z == null && m == null && ck == null ? null : { zone: z === "none" ? null : z, margin_pct: m, choke_pct: ck }; };
     const L = S.live || {};
     return { replay: true, t: g("t"), version: L.version, asv: g("asv"), write: L.write, stats: L.stats || {}, frozen_s: 0,
       conn: { mode: (L.conn || {}).mode, connected: q !== "offline", plc_state: q !== "offline" ? "RUN" : null, error: result.Reason, target: "" },
       inputs: IN_K.some((k) => inputs[k] != null) ? inputs : null, result: q === "offline" ? null : result, quality: q,
-      surge: cur ? { 1: zone(1), 2: zone(2) } : null };
+      surge: cur ? { 1: zone(1), 2: zone(2) } : null,
+      alarm: { 1: { level: g("Alarm_1") || 0 }, 2: { level: g("Alarm_2") || 0 } } };
   }
   function rpUpdate() {
     if (!RP) return;
@@ -908,7 +990,7 @@
     await Promise.all([loadInfo(), loadConfig()]);
     const [h, mp] = await Promise.all([api("/api/history"), api("/api/map")]);
     h.fields.forEach((f, i) => (S.idx[f] = i)); S.hist = h.rows; S.map = mp;
-    $$(".maplegend").forEach((el, k) => (el.innerHTML = `<span><i class="pt" style="background:var(--series-${k + 1})"></i>Nokta</span><span><i class="l-safe"></i>Güvenli</span><span><i class="l-check"></i>Kontrol</span><span><i class="l-surge"></i>Pompaj</span>`));
+    $$(".maplegend").forEach((el, k) => (el.innerHTML = `<span><i class="l-safe"></i>Güvenli</span><span><i class="l-check"></i>Kontrol</span><span><i class="l-surge"></i>Pompaj</span><span><i class="l-choke"></i>Tıkanma</span>`));
     maps = [new MapChart($("#map1"), mp["1"], "--series-1", { height: "fill" }), new MapChart($("#map2"), mp["2"], "--series-2", { height: "fill" })];
     applyMapViews();
     buildCharts();
